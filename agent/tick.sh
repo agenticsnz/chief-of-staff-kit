@@ -11,21 +11,21 @@ set -uo pipefail
 : "${AGENT_TICK_TIMEOUT:=3000}"       # hard cap on one tick (s)
 : "${AGENT_MODEL:=}"
 : "${AGENT_MAX_PARALLEL:=3}"
-: "${AGENT_PEERS_FILE:=/opt/agent/peers.yaml}"
-export AGENT_NAME AGENT_HOME_REPO AGENT_OWNER AGENT_TRUSTED_PEERS AGENT_STATE AGENT_MAX_PARALLEL AGENT_PEERS_FILE
+: "${AGENT_POSTBOX_REPO:=}"
+export AGENT_NAME AGENT_HOME_REPO AGENT_OWNER AGENT_TRUSTED_PEERS AGENT_STATE AGENT_MAX_PARALLEL AGENT_POSTBOX_REPO
 
 mkdir -p "$AGENT_STATE/ticks"
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
 
-trusted_json=$(jq -cn --arg s "$AGENT_TRUSTED_PEERS" '$s | split(",") | map(select(length>0) | ascii_downcase)')
-
 tasks=$(gh issue list -R "$AGENT_HOME_REPO" -l task -s open -L 50 \
   --json number,title,labels,author,updatedAt \
   | jq --arg o "$AGENT_OWNER" '[.[] | select(.author.login==$o) | {number,title,labels:[.labels[].name],updatedAt}]') || { log "gh failed (tasks)"; exit 1; }
-# Any open issue from a trusted peer is inbox, label or not (peers may lack permission to label).
-inbox=$(gh issue list -R "$AGENT_HOME_REPO" -s open -L 100 \
-  --json number,title,author,updatedAt \
-  | jq --argjson t "$trusted_json" '[.[] | select((.author.login|ascii_downcase) as $a | $t | index($a)) | {number,title,from:.author.login,updatedAt}]') || exit 1
+# Peer messages live in the group's org postbox, not here; peers never need access to this repo.
+if [ -n "${AGENT_POSTBOX_REPO:-}" ] && [ -n "${POSTBOX_TOKEN:-}" ]; then
+  inbox=$(/opt/agent/postbox.sh inbox) || { log "postbox read failed"; inbox='[]'; }
+else
+  inbox='[]'
+fi
 escalations=$(gh issue list -R "$AGENT_HOME_REPO" -l escalation -s open -L 20 --json number,title,updatedAt) || exit 1
 prs=$(gh search prs "Opened by $AGENT_NAME" in:body --owner "$AGENT_OWNER" --state open --json repository,number,title,updatedAt -L 30 2>/dev/null || echo '[]')
 
@@ -46,9 +46,9 @@ fi
 log "waking $AGENT_NAME (briefing $hash, $busy in progress)"
 prompt=$(cat <<EOF
 Tick at $(date -u +%FT%TZ). Home repo: $AGENT_HOME_REPO. Owner: $AGENT_OWNER.
-Trusted peers: ${AGENT_TRUSTED_PEERS:-none}. Max parallel tasks: $AGENT_MAX_PARALLEL.
+Trusted peers: ${AGENT_TRUSTED_PEERS:-none}. Postbox: ${AGENT_POSTBOX_REPO:-not configured}. Max parallel tasks: $AGENT_MAX_PARALLEL.
 
-Briefing (filtered: tasks by owner only, inbox from trusted peers only):
+Briefing (filtered: tasks by owner only; trusted_inbox = postbox messages to you from trusted peers, use /opt/agent/postbox.sh):
 \`\`\`json
 $briefing
 \`\`\`

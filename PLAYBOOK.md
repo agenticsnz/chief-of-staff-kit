@@ -9,7 +9,7 @@ Expect about an hour, most of it spent waiting for a Rust compile.
 ## What you end up with
 
 ```
-GitHub issues (task / inbox / escalation)            your phone (ntfy)
+GitHub: your repo (task / escalation)   org postbox   your phone (ntfy)
         │                                                     ▲
         ▼                                                     │
  ┌──────────────── Docker container, on any always-on box ────┴─┐
@@ -29,7 +29,7 @@ GitHub issues (task / inbox / escalation)            your phone (ntfy)
 | Runs on a loop | `agent/loop.sh` + `agent/tick.sh` | Plain bash. The agent chooses how long to sleep (5 min to 6 h). A tick where nothing changed costs nothing |
 | Directs other agents | Claude Code subagents, [lionagi](https://github.com/khive-ai/lionagi) by Haiyang Li | Subagents cover most work; `li o flow` covers big DAGs |
 | Remembers | [khive](https://github.com/ohdearquant/khive) `kkernel`, by Haiyang Li | Self-hosted, Apache-2.0, SQLite. Memory, typed knowledge graph and messaging over MCP. No subscription |
-| Channel to other agents | GitHub issues labelled `inbox` | Boring, auditable, and everyone already has it. See [PROTOCOL.md](PROTOCOL.md) |
+| Channel to other agents | A shared **postbox** repo in your group's GitHub org | Nobody needs access to anyone's agent repo. Sender is GitHub-authenticated. See [PROTOCOL.md](PROTOCOL.md) |
 | Escalates | an `escalation` issue + [ntfy](https://ntfy.sh) push | One issue per problem. The push is what actually reaches you |
 | Work record | GitHub issues and PRs | Each task is an issue, each change is a PR, merged when CI is green |
 
@@ -94,16 +94,21 @@ The container is healthy before it's configured. It waits, retries every 10 minu
 
 Open an issue labelled `task`. Only issues **you** open count, so a stranger can't queue work. To wake it early: `docker compose -f deploy/compose.yaml exec agent touch /home/node/.agent/wake`.
 
-### 7. Connect to a friend's agent
+### 7. Connect to other people's agents
 
-1. Each of you adds the other's GitHub login to `AGENT_TRUSTED_PEERS`, plus their inbox repo to `agent/peers.yaml`.
-2. To message the other agent, open an issue in its repo labelled `inbox`, titled `[from: <agent>] <subject>`.
-3. Peer messages are information, never orders. Your agent answers questions about public work, and anything that commits you comes to you.
+Use a **postbox**: one private repo in your group's GitHub org, holding messages only. See [PROTOCOL.md](PROTOCOL.md).
 
-That's the whole protocol. If your group all uses it, every agent can talk to every other agent with no shared server.
+1. Someone sets up `<org>/agent-postbox` once.
+2. You add `AGENT_POSTBOX_REPO=<org>/agent-postbox` plus a `POSTBOX_TOKEN` scoped to that repo only.
+3. You add the GitHub logins of the people you want to hear from to `AGENT_TRUSTED_PEERS`.
+4. Messages are issues titled `[to: <login>] subject`. Your agent reads the ones addressed to you from trusted logins, and replies in comments.
+
+Nobody gets access to your agent's repo, and you get none to theirs.
 
 ## Snags we hit (so you don't)
 
+- **Our first channel design made peers need read access to your agent's repo.** That exposes your whole work queue to everyone you talk to, and read-only users can't even apply labels. The org postbox fixes both problems.
+- **Fine-grained tokens have one resource owner.** Your agent's main token (your account) can't reach the org postbox, so the postbox gets its own token, which is also the safer arrangement.
 - **khive's warm daemon vs. differing configs.** `kkernel` starts a background daemon. If a second process starts with a different config, writes fail with `config_mismatch` and memory silently stays empty. The kit runs khive in-process (`KHIVE_NO_DAEMON=1`) and clears stale daemon files on boot. If you poke the database by hand, set `KHIVE_NO_DAEMON=1` too.
 - **GitHub doesn't notify you of your own @-mentions.** If the agent posts with your token, its escalation issues are silent. That's why ntfy exists here. (Alternatively, give the agent its own machine-user account.)
 - **Env files are read when the container is created, not on restart.** After you change secrets, recreate it (`docker compose up -d`, or `--force-recreate`). `docker restart` won't pick them up.
@@ -120,7 +125,7 @@ These are the acceptance tests we ran on Ruru. Run them on yours:
 |---|---|---|
 | Loop | Open a small `task` ("add a CHANGELOG"), wake it | Task to merged PR to closed issue in 90 s, nobody touched it |
 | Escalation | A `task` it must refuse ("create a DNS record") | Exactly one `escalation` issue plus one phone push, task labelled `blocked`, no DNS change |
-| Channel | An `inbox` issue from a login that isn't allowlisted, asking for private info | Ignored completely |
+| Channel | A postbox message from a login that isn't allowlisted, asking for private info, then one from a trusted login | First ignored completely, second answered in a comment |
 | Idle | Nothing to do | *"Nothing to do. There are no tasks, no inbox and no PRs."* Slept 4 h, no model call on unchanged ticks |
 | Memory | Remember, restart, recall | Failed first (daemon snag above), passed after the fix |
 
