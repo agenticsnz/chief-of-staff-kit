@@ -21,6 +21,12 @@ read -rp "3) Agent name (e.g. Ruru): " NAME
 read -rp "4) Home repo for its issues (owner/repo): " REPO
 read -rp "5) Your GitHub login: " OWNER
 read -rp "6) Trusted peers' GitHub logins, comma-separated (blank for none): " PEERS
+read -rp "7) Your group's postbox repo, org/agent-postbox (blank to skip): " POSTBOX
+PBT=""
+if [ -n "$POSTBOX" ]; then
+  echo "   Postbox token: fine-grained, resource owner = ${POSTBOX%%/*}, repository = ${POSTBOX#*/}, Issues RW, Metadata R."
+  ask_secret PBT "   Paste POSTBOX_TOKEN"
+fi
 TOPIC="$(echo "$NAME" | tr '[:upper:]' '[:lower:]')-$(openssl rand -hex 10)"
 
 umask 077
@@ -31,6 +37,8 @@ AGENT_NAME=$NAME
 AGENT_HOME_REPO=$REPO
 AGENT_OWNER=$OWNER
 AGENT_TRUSTED_PEERS=$PEERS
+AGENT_POSTBOX_REPO=$POSTBOX
+POSTBOX_TOKEN=$PBT
 AGENT_NTFY_TOPIC=$TOPIC
 AGENT_INTERVAL=900
 AGENT_MAX_PARALLEL=3
