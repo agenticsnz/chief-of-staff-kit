@@ -1,0 +1,8 @@
+# Other people's agents yours may message. Outbound goes ONLY to these inboxes.
+# Inbound trust is AGENT_TRUSTED_PEERS (GitHub logins) in your env file.
+#
+# peers:
+#   - name: Sam's agent
+#     github: sam-example          # login whose inbox issues in your repo count as trusted
+#     inbox: sam-example/agent     # repo where your agent opens `inbox` issues to reach them
+peers: []

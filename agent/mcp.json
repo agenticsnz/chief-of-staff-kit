@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "khive": {
+      "command": "kkernel",
+      "args": [
+        "mcp",
+        "--pack",
+        "kg",
+        "--pack",
+        "memory",
+        "--pack",
+        "comm",
+        "--pack",
+        "gtd",
+        "--pack",
+        "schedule",
+        "--pack",
+        "knowledge",
+        "--actor",
+        "agent"
+      ],
+      "env": {
+        "KHIVE_NO_DAEMON": "1"
+      }
+    }
+  }
+}

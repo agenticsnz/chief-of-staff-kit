@@ -1,0 +1,23 @@
+# docker compose -f deploy/compose.yaml up -d --build
+# Secrets in agent.env next to this repo's root (chmod 600). See agent.env.example.
+name: agent
+services:
+  agent:
+    image: agent:local
+    build:
+      context: ..
+    env_file:
+      - path: ../agent.env
+        required: false
+    volumes:
+      - khive:/home/node/.khive
+      - state:/home/node/.agent
+      - work:/work
+      - models:/home/node/.lattice
+    restart: unless-stopped
+    stop_grace_period: 30s
+volumes:
+  khive:
+  state:
+  work:
+  models:

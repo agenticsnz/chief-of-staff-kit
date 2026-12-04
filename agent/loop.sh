@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# The night shift: tick, sleep for as long as the agent asked, repeat. Forever.
+set -uo pipefail
+: "${AGENT_STATE:=/home/node/.agent}"
+: "${AGENT_INTERVAL:=900}"     # default sleep (s) when the agent doesn't ask for one
+mkdir -p "$AGENT_STATE"
+
+# Wait for config rather than failing in a loop. Checks every 10 min; heartbeat stays fresh.
+until /opt/agent/bootstrap.sh; do
+  echo "[$(date -u +%FT%TZ)] not configured yet; see agent.env.example. Retrying in 10 min."
+  for _ in $(seq 10); do date +%s > "$AGENT_STATE/heartbeat"; sleep 60; done
+done
+
+fails=0
+while true; do
+  date +%s > "$AGENT_STATE/heartbeat"
+  rm -f "$AGENT_STATE/next_sleep"
+  if /opt/agent/tick.sh; then fails=0; else fails=$((fails+1)); fi
+
+  s=$(cat "$AGENT_STATE/next_sleep" 2>/dev/null | tr -dc 0-9)
+  s=${s:-$AGENT_INTERVAL}
+  [ "$s" -lt 300 ] && s=300
+  [ "$s" -gt 21600 ] && s=21600
+  # back off on repeated failures, so a broken token doesn't burn the night
+  [ "$fails" -gt 0 ] && s=$(( s * (fails < 5 ? fails : 5) ))
+  [ "$fails" -eq 3 ] && /opt/agent/notify.sh "$AGENT_NAME: 3 ticks failed in a row. Check docker logs."
+  echo "[$(date -u +%FT%TZ)] sleeping ${s}s"
+  # sleep in slices so the heartbeat stays fresh for the healthcheck
+  end=$(( $(date +%s) + s ))
+  while [ "$(date +%s)" -lt "$end" ]; do
+    date +%s > "$AGENT_STATE/heartbeat"
+    [ -f "$AGENT_STATE/wake" ] && { rm -f "$AGENT_STATE/wake"; break; }
+    sleep 60
+  done
+done

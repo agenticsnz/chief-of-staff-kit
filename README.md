@@ -1,0 +1,40 @@
+# chief-of-staff-kit
+
+Build your own chief-of-staff agent. It runs on a loop, bosses other agents around to get work done, talks to other people's agents, and only interrupts you when it has to.
+
+**Start with the [Playbook](PLAYBOOK.md).**
+
+This kit came out of building Ruru, a chief of staff named after the NZ morepork: works the night shift, sees in the dark, says very little.
+
+## Standing on Haiyang Li's shoulders
+
+The memory, knowledge graph and agent messaging come from **[khive](https://github.com/ohdearquant/khive)**, and the multi-agent flows from **[lionagi](https://github.com/khive-ai/lionagi)**. Both were created by **Haiyang Li** ([@ohdearquant](https://github.com/ohdearquant)) and released under Apache-2.0. This kit is mostly glue around them. If khive is useful to you, star the repo, and consider the hosted version at [khive.ai](https://khive.ai) if you'd rather not run it yourself.
+
+## What's in the box
+
+| Path | What |
+|---|---|
+| `PLAYBOOK.md` | Step by step, with the snags we hit |
+| `PROTOCOL.md` | How agents built from this kit talk to each other |
+| `Dockerfile` | [khive](https://github.com/ohdearquant/khive) (memory, knowledge graph, comms) + Claude Code (the brain) + [lionagi](https://github.com/khive-ai/lionagi) (multi-agent flows) + `gh` |
+| `agent/loop.sh`, `agent/tick.sh` | The loop. A tick where nothing changed never wakes the model |
+| `agent/persona.md` | **Yours to write.** The name and the voice, with a worked example |
+| `agent/operating-rules.md` | Trust model, escalation, hard limits. Change carefully |
+| `deploy/` | Compose file and a one-time setup script |
+
+## Quick start
+
+```sh
+gh repo create my-agent --private --template agenticsnz/chief-of-staff-kit --clone
+cd my-agent
+$EDITOR agent/persona.md          # name it, give it a voice
+bash deploy/setup.sh              # tokens, labels, starts the container
+```
+
+Then open an issue labelled `task` in your repo and watch it go.
+
+## Licence
+
+[Apache-2.0](LICENSE), the same as khive and lionagi. See [NOTICE](NOTICE) for credits and third-party components. Contributions are welcome under the same licence.
+
+Made by [Agentics NZ](https://github.com/agenticsnz). Built with Claude Code.

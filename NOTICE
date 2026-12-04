@@ -1,0 +1,36 @@
+chief-of-staff-kit
+Copyright 2026 Agentics NZ and contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+------------------------------------------------------------------------
+Built on the work of Haiyang Li
+------------------------------------------------------------------------
+
+This kit is a thin layer of shell, prompts and configuration. The parts that
+do the heavy lifting were created by Haiyang Li (github.com/ohdearquant):
+
+  khive      Knowledge graph, memory, messaging and task store for agents.
+             https://github.com/ohdearquant/khive
+             Licensed under the Apache License, Version 2.0.
+             Hosted version: https://khive.ai
+
+  lionagi    Multi-agent orchestration framework and `li` CLI.
+             https://github.com/khive-ai/lionagi
+             Licensed under the Apache License, Version 2.0.
+
+Neither is vendored in this repository. The Dockerfile builds khive (`kkernel`)
+from crates.io and installs lionagi from PyPI at image build time. The built
+image carries khive's LICENSE at /usr/share/doc/khive/LICENSE; lionagi's
+licence ships inside its installed package metadata.
+
+------------------------------------------------------------------------
+Other components installed at build time (not redistributed here)
+------------------------------------------------------------------------
+
+  Claude Code (@anthropic-ai/claude-code), Anthropic. Proprietary; used
+  under Anthropic's terms by whoever builds and runs the image. Do not
+  publish a built image publicly without checking those terms.
+
+  GitHub CLI (gh), MIT.  uv (Astral), Apache-2.0 / MIT.  Node.js, MIT.
+  Debian base image packages, under their respective licences.
