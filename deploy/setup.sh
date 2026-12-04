@@ -20,13 +20,7 @@ ask_secret GHT "   Paste GH_TOKEN"
 read -rp "3) Agent name (e.g. Ruru): " NAME
 read -rp "4) Home repo for its issues (owner/repo): " REPO
 read -rp "5) Your GitHub login: " OWNER
-read -rp "6) Trusted peers' GitHub logins, comma-separated (blank for none): " PEERS
-read -rp "7) Your group's postbox repo, org/agent-postbox (blank to skip): " POSTBOX
-PBT=""
-if [ -n "$POSTBOX" ]; then
-  echo "   Postbox token: fine-grained, resource owner = ${POSTBOX%%/*}, repository = ${POSTBOX#*/}, Issues RW, Metadata R."
-  ask_secret PBT "   Paste POSTBOX_TOKEN"
-fi
+read -rp "6) Public HTTPS URL for its A2A front door (blank to set up later): " PUBURL
 TOPIC="$(echo "$NAME" | tr '[:upper:]' '[:lower:]')-$(openssl rand -hex 10)"
 
 umask 077
@@ -36,9 +30,7 @@ GH_TOKEN=$GHT
 AGENT_NAME=$NAME
 AGENT_HOME_REPO=$REPO
 AGENT_OWNER=$OWNER
-AGENT_TRUSTED_PEERS=$PEERS
-AGENT_POSTBOX_REPO=$POSTBOX
-POSTBOX_TOKEN=$PBT
+PEERLINK_PUBLIC_URL=${PUBURL:-http://127.0.0.1:8080/}
 AGENT_NTFY_TOPIC=$TOPIC
 AGENT_INTERVAL=900
 AGENT_MAX_PARALLEL=3
@@ -54,3 +46,4 @@ docker compose -f deploy/compose.yaml up -d --build --force-recreate
 echo
 echo "Phone pushes: install the ntfy app and subscribe to topic:  $TOPIC   (treat it like a password)"
 echo "Watch it wake up: docker compose -f deploy/compose.yaml logs -f"
+echo "Let a peer in:    docker compose -f deploy/compose.yaml exec agent peerlink issue-key <their-name>"

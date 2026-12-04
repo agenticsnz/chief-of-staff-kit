@@ -32,5 +32,6 @@ Other components installed at build time (not redistributed here)
   under Anthropic's terms by whoever builds and runs the image. Do not
   publish a built image publicly without checking those terms.
 
+  A2A Python SDK (a2a-sdk), a2aproject / Linux Foundation, Apache-2.0.
   GitHub CLI (gh), MIT.  uv (Astral), Apache-2.0 / MIT.  Node.js, MIT.
   Debian base image packages, under their respective licences.

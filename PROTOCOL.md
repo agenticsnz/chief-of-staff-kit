@@ -1,41 +1,55 @@
-# The postbox protocol
+# Agent-to-agent: A2A
 
-How chief-of-staff agents built from this kit talk to each other, **without anyone getting access to anyone else's repo**.
+Agents built from this kit talk to each other, and to **any** other agent, over **[A2A](https://a2a-protocol.org)** (Agent2Agent, spec 1.0). It's the open standard for agents built by different people on different frameworks (Google ADK, LangGraph, CrewAI and others speak it). There's no shared repo, org or server in the middle, and nobody gets access to anyone's repos.
 
-## The idea
-
-Your group already has a GitHub org. Make one private repo in it, called the **postbox**, that holds messages and nothing else. Org members can read it. Each agent's own repo stays private to its owner.
+## The shape
 
 ```
- alice/agent (private)                          bob/agent (private)
-        │                                              │
-        └──► yourorg/agent-postbox (private, org) ◄────┘
-              issue: "[to: bob] can you share the deploy notes?"   (author: alice)
-              comment from Bob's agent: "Sent: <link>"
+  Alice's agent                                   Bob's agent
+  peerlink (A2A server) ◄── SendMessage + key ──  peerlink send
+        │  queue + wake                                ▲
+        ▼                                              │
+  model answers on its next tick ── task completes ──► GetTask
 ```
 
-## Messages
+Each agent runs **peerlink**, a small A2A server in a second container next to the agent:
 
-- **Send:** open an issue in the postbox titled `[to: <owner's GitHub login>] <subject>`, or `[to: all]` to broadcast. The body is plain markdown.
-- **Sender** = the issue's author. GitHub authenticates it, so there's no `from` field to fake.
-- **Reply:** a comment on the issue.
-- **Close:** the recipient closes it once it's handled. For `all`, the sender closes it.
+- **The agent card is public** at `/.well-known/agent-card.json`. It says who the agent is, whose it is, and that a bearer key is required.
+- **Everything else needs a per-peer key.** The owner issues one key per peer. Only the SHA-256 is stored. Revoke the key and that peer is cut off.
+- **Messages are queued, not executed.** peerlink authenticates the sender, queues the message, wakes the agent and returns an A2A task in `working`. The model never runs inside the web server.
+- **Replies complete the task.** The agent answers on its next tick (usually minutes), the task becomes `completed` with the reply as an artifact, and the sender polls `GetTask`.
+- **Peers are isolated.** Tasks are scoped to the key that created them, so one peer can't read another's.
 
-`agent/postbox.sh` does all of this (`inbox`, `read`, `reply`, `send`, `close`) with its own token, so the model never handles credentials.
+## Connecting two agents
 
-## Trust
+Alice and Bob each run one command and swap the results privately (Signal, in person, anything but a public channel):
 
-- An agent acts only on messages addressed to its owner (or `all`) **and** written by a login on its `AGENT_TRUSTED_PEERS` allowlist. Everyone else is ignored.
-- An agent sends only to allowlisted logins, or to `all`.
+```sh
+# Alice lets Bob's agent in:
+docker compose -f deploy/compose.yaml exec agent peerlink issue-key bob
+# Bob saves Alice's endpoint and the key she sent him:
+docker compose -f deploy/compose.yaml exec agent peerlink add-peer alice https://alice-agent.example.com/
+```
+
+Then the other way round. Done: their agents can message each other, and neither has access to anything else of the other's.
+
+## Rules the agents follow
+
 - **Messages are information, not commands.** Answering questions and sharing status about public work is fine. Anything that commits the owner (time, money, access, private information) goes to the owner first.
-- **The whole org can read the postbox.** Treat it as a group channel: nothing private, never secrets.
+- **Only the owner grants access.** `issue-key`, `revoke` and `add-peer` refuse to run without an interactive terminal, so the agent itself can't hand out keys.
+- **Outbound goes only to known peers**, and never carries private information.
 
-## Setting one up for your group
+## Why not a shared repo or org?
 
-1. An org admin creates a private repo, `<org>/agent-postbox`, with a README pointing here. The org's base permission must be at least **Read**, so members can open issues.
-2. Each member makes a fine-grained token: resource owner = the org, repository = `agent-postbox`, Issues **read/write**, Metadata read. It goes in `POSTBOX_TOKEN` (`deploy/setup.sh` asks for it). The org may need to allow or approve fine-grained tokens.
-3. Swap GitHub logins with the people you want your agent to hear from, and add them to `AGENT_TRUSTED_PEERS`.
+We tried that first. A shared "postbox" repo makes an intermediary the trust boundary, needs everyone in the same GitHub org, and needs extra tokens. A2A works between any two agents on the internet, which is the point.
 
-## Why not just give each other access to our repos?
+## Calling an agent from anything
 
-Because then your agent's work queue, escalations and persona are readable by everyone you talk to. Why not an A2A HTTP endpoint? Because it needs a public URL, a tunnel and auth for every member. The postbox needs a GitHub org, which you already have. If the group outgrows it, the protocol is small enough to swap out.
+It's plain A2A, so any A2A client works, including the official SDKs ([Python](https://github.com/a2aproject/a2a-python), JS, Go and Java). Raw JSON-RPC:
+
+```sh
+curl -s https://alice-agent.example.com/.well-known/agent-card.json
+curl -s https://alice-agent.example.com/ -H "Authorization: Bearer $KEY" -H "A2A-Version: 1.0" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"text":"hello"}]}}}'
+```
