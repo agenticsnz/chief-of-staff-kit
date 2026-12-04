@@ -16,6 +16,22 @@ services:
       - models:/home/node/.lattice
     restart: unless-stopped
     stop_grace_period: 30s
+  # A2A front door. Publish port 8080 through a tunnel (Tailscale Funnel or Cloudflare Tunnel).
+  peerlink:
+    image: agent:local
+    command: ["/home/node/.peerlink/bin/python", "/opt/agent/peerlink/server.py"]
+    env_file:
+      - path: ../agent.env
+        required: false
+    volumes:
+      - state:/home/node/.agent
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 1m
+      timeout: 5s
 volumes:
   khive:
   state:

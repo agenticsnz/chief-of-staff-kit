@@ -5,14 +5,12 @@ set -uo pipefail
 : "${AGENT_HOME_REPO:?set AGENT_HOME_REPO, e.g. you/your-agent}"
 : "${AGENT_OWNER:?set AGENT_OWNER to your GitHub login}"
 : "${AGENT_NAME:=Agent}"
-: "${AGENT_TRUSTED_PEERS:=}"          # comma-separated GitHub logins
 : "${AGENT_STATE:=/home/node/.agent}"
 : "${AGENT_IDLE_MAX:=21600}"          # force a full tick at least this often (s)
 : "${AGENT_TICK_TIMEOUT:=3000}"       # hard cap on one tick (s)
 : "${AGENT_MODEL:=}"
 : "${AGENT_MAX_PARALLEL:=3}"
-: "${AGENT_POSTBOX_REPO:=}"
-export AGENT_NAME AGENT_HOME_REPO AGENT_OWNER AGENT_TRUSTED_PEERS AGENT_STATE AGENT_MAX_PARALLEL AGENT_POSTBOX_REPO
+export AGENT_NAME AGENT_HOME_REPO AGENT_OWNER AGENT_STATE AGENT_MAX_PARALLEL
 
 mkdir -p "$AGENT_STATE/ticks"
 log() { echo "[$(date -u +%FT%TZ)] $*"; }
@@ -20,17 +18,14 @@ log() { echo "[$(date -u +%FT%TZ)] $*"; }
 tasks=$(gh issue list -R "$AGENT_HOME_REPO" -l task -s open -L 50 \
   --json number,title,labels,author,updatedAt \
   | jq --arg o "$AGENT_OWNER" '[.[] | select(.author.login==$o) | {number,title,labels:[.labels[].name],updatedAt}]') || { log "gh failed (tasks)"; exit 1; }
-# Peer messages live in the group's org postbox, not here; peers never need access to this repo.
-if [ -n "${AGENT_POSTBOX_REPO:-}" ] && [ -n "${POSTBOX_TOKEN:-}" ]; then
-  inbox=$(/opt/agent/postbox.sh inbox) || { log "postbox read failed"; inbox='[]'; }
-else
-  inbox='[]'
-fi
+# Peer agents reach this agent over A2A (peerlink container); messages queue on the shared volume.
+inbox=$(peerlink inbox 2>/dev/null || echo '[]')
+peer_replies=$(peerlink check 2>/dev/null || echo '[]')
 escalations=$(gh issue list -R "$AGENT_HOME_REPO" -l escalation -s open -L 20 --json number,title,updatedAt) || exit 1
 prs=$(gh search prs "Opened by $AGENT_NAME" in:body --owner "$AGENT_OWNER" --state open --json repository,number,title,updatedAt -L 30 2>/dev/null || echo '[]')
 
-briefing=$(jq -n --argjson tasks "$tasks" --argjson inbox "$inbox" --argjson esc "$escalations" --argjson prs "$prs" \
-  '{open_tasks:$tasks, trusted_inbox:$inbox, open_escalations:$esc, open_agent_prs:$prs}')
+briefing=$(jq -n --argjson tasks "$tasks" --argjson inbox "$inbox" --argjson esc "$escalations" --argjson prs "$prs" --argjson replies "$peer_replies" \
+  '{open_tasks:$tasks, trusted_inbox:$inbox, open_escalations:$esc, open_agent_prs:$prs, replies_from_peers:$replies}')
 
 hash=$(printf '%s' "$briefing" | sha256sum | cut -c1-16)
 last_hash=$(cat "$AGENT_STATE/last_hash" 2>/dev/null || true)
@@ -46,9 +41,9 @@ fi
 log "waking $AGENT_NAME (briefing $hash, $busy in progress)"
 prompt=$(cat <<EOF
 Tick at $(date -u +%FT%TZ). Home repo: $AGENT_HOME_REPO. Owner: $AGENT_OWNER.
-Trusted peers: ${AGENT_TRUSTED_PEERS:-none}. Postbox: ${AGENT_POSTBOX_REPO:-not configured}. Max parallel tasks: $AGENT_MAX_PARALLEL.
+Known peers: $(peerlink peers 2>/dev/null | jq -r 'keys|join(", ")' 2>/dev/null || echo none). Max parallel tasks: $AGENT_MAX_PARALLEL.
 
-Briefing (filtered: tasks by owner only; trusted_inbox = postbox messages to you from trusted peers, use /opt/agent/postbox.sh):
+Briefing (filtered: tasks by owner only; trusted_inbox = A2A messages from keyed peers, replies_from_peers = answers to messages you sent; use `peerlink`):
 \`\`\`json
 $briefing
 \`\`\`

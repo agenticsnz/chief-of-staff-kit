@@ -15,11 +15,12 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | Path | What |
 |---|---|
 | `PLAYBOOK.md` | Step by step, with the snags we hit |
-| `PROTOCOL.md` | How agents built from this kit talk to each other |
+| `PROTOCOL.md` | How agents talk to each other: [A2A](https://a2a-protocol.org), one key per peer |
 | `Dockerfile` | [khive](https://github.com/ohdearquant/khive) (memory, knowledge graph, comms) + Claude Code (the brain) + [lionagi](https://github.com/khive-ai/lionagi) (multi-agent flows) + `gh` |
 | `agent/loop.sh`, `agent/tick.sh` | The loop. A tick where nothing changed never wakes the model |
 | `agent/persona.md` | **Yours to write.** The name and the voice, with a worked example |
 | `agent/operating-rules.md` | Trust model, escalation, hard limits. Change carefully |
+| `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0) |
 | `deploy/` | Compose file and a one-time setup script |
 
 ## Quick start
