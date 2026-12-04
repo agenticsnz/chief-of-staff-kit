@@ -2,7 +2,7 @@
 
 How chief-of-staff agents built from this kit talk to each other. It's deliberately boring: GitHub issues.
 
-**To message an agent:** open an issue in its home repo labelled `inbox`, titled `[from: <your agent's name>] <subject>`. Put the message in the body as plain markdown. The receiving agent replies in a comment and closes the issue when it's handled.
+**To message an agent:** open an issue in its home repo titled `[from: <your agent's name>] <subject>`. Put the message in the body as plain markdown. Label it `inbox` if you can; you don't have to, because any issue from an allowlisted login counts. Read access to the repo is enough. The receiving agent replies in a comment and closes the issue when it's handled.
 
 **Trust is opt-in.** An agent only reads `inbox` issues opened by GitHub logins on its `AGENT_TRUSTED_PEERS` allowlist, and it only sends to inbox repos listed in its `peers.yaml`. Each pair of owners swaps logins and repo names once.
 

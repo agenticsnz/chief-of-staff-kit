@@ -22,7 +22,8 @@ trusted_json=$(jq -cn --arg s "$AGENT_TRUSTED_PEERS" '$s | split(",") | map(sele
 tasks=$(gh issue list -R "$AGENT_HOME_REPO" -l task -s open -L 50 \
   --json number,title,labels,author,updatedAt \
   | jq --arg o "$AGENT_OWNER" '[.[] | select(.author.login==$o) | {number,title,labels:[.labels[].name],updatedAt}]') || { log "gh failed (tasks)"; exit 1; }
-inbox=$(gh issue list -R "$AGENT_HOME_REPO" -l inbox -s open -L 50 \
+# Any open issue from a trusted peer is inbox, label or not (peers may lack permission to label).
+inbox=$(gh issue list -R "$AGENT_HOME_REPO" -s open -L 100 \
   --json number,title,author,updatedAt \
   | jq --argjson t "$trusted_json" '[.[] | select((.author.login|ascii_downcase) as $a | $t | index($a)) | {number,title,from:.author.login,updatedAt}]') || exit 1
 escalations=$(gh issue list -R "$AGENT_HOME_REPO" -l escalation -s open -L 20 --json number,title,updatedAt) || exit 1
