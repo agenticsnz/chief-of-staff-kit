@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Chat</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="side-head">
+      <div class="brand"><img src="/static/icon.svg" alt="" width="22" height="22"> <span class="agent-name">Agent</span></div>
+      <button class="ghost" id="newChat" title="New conversation">New chat</button>
+    </div>
+    <nav class="convs" id="convs" aria-label="Conversations"></nav>
+    <p class="side-foot"><a href="/cdn-cgi/access/logout">Sign out</a></p>
+  </aside>
+  <main class="main">
+    <header class="top">
+      <button class="ghost menu" id="menu" aria-label="Conversations">☰</button>
+      <span class="title" id="title">New conversation</span>
+      <button class="ghost" id="del" title="Delete this conversation" hidden>Delete</button>
+    </header>
+    <section class="thread" id="thread" aria-live="polite">
+      <div class="empty" id="empty">
+        <img src="/static/icon.svg" alt="" width="44" height="44">
+        <h1 id="hello">Hello.</h1>
+        <p>Ask what happened while you were away, give me something to do, or tell me something worth remembering.</p>
+        <div class="starters">
+          <button class="chip">What did you do since I last checked?</button>
+          <button class="chip">What's blocked on me?</button>
+          <button class="chip">What's open in the queue?</button>
+        </div>
+      </div>
+    </section>
+    <form class="composer" id="composer">
+      <textarea id="input" rows="1" placeholder="Message your agent" autocomplete="off" autofocus></textarea>
+      <button type="submit" id="send" aria-label="Send">↑</button>
+    </form>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

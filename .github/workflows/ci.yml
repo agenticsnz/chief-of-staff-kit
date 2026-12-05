@@ -14,7 +14,7 @@ jobs:
           jq . agent/mcp.json >/dev/null
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" deploy/compose.yaml
       - name: python syntax
-        run: python3 -m py_compile agent/peerlink/*.py
+        run: python3 -m py_compile agent/peerlink/*.py agent/webchat/*.py
       - name: hadolint
         uses: hadolint/hadolint-action@v3.1.0
         with: { dockerfile: Dockerfile, failure-threshold: error }

@@ -33,5 +33,6 @@ Other components installed at build time (not redistributed here)
   publish a built image publicly without checking those terms.
 
   A2A Python SDK (a2a-sdk), a2aproject / Linux Foundation, Apache-2.0.
+  Starlette and Uvicorn (Encode), BSD-3-Clause.  PyJWT, MIT.
   GitHub CLI (gh), MIT.  uv (Astral), Apache-2.0 / MIT.  Node.js, MIT.
   Debian base image packages, under their respective licences.

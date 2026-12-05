@@ -27,7 +27,7 @@ ENV PATH=/home/node/.local/bin:$PATH HOME=/home/node KHIVE_NO_DAEMON=1
 RUN uv tool install lionagi
 # peerlink: the agent's A2A front door (a2a-sdk is Apache-2.0, a2aproject/a2a-python)
 RUN uv venv -q /home/node/.peerlink && uv pip install -q --python /home/node/.peerlink/bin/python \
-      "a2a-sdk[http-server,sqlite]==1.4.0" uvicorn httpx
+      "a2a-sdk[http-server,sqlite]==1.4.0" uvicorn httpx "pyjwt[crypto]"
 COPY --chown=node:node agent/ /opt/agent/
 USER root
 RUN printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/peerlink/cli.py "$@"\n' > /usr/local/bin/peerlink \
