@@ -36,6 +36,7 @@ AGENT_INTERVAL=900
 AGENT_MAX_PARALLEL=3
 EOV
 echo "Wrote $ENV (keys: $(cut -d= -f1 "$ENV" | tr '\n' ' '))"
+ln -sfn ../agent.env deploy/.env   # compose reads peerlink's public settings from here
 
 for l in task:0e8a16 inbox:1d76db escalation:b60205 in-progress:fbca04 blocked:d93f0b; do
   GH_TOKEN="$GHT" gh label create "${l%%:*}" -c "${l##*:}" -R "$REPO" >/dev/null 2>&1 || true

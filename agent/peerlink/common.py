@@ -8,7 +8,9 @@ import time
 STATE = pathlib.Path(os.environ.get("AGENT_STATE", "/home/node/.agent")) / "peerlink"
 INBOX, OUTBOX, SENT = STATE / "inbox", STATE / "outbox", STATE / "sent"
 KEYS, PEERS, DB = STATE / "keys.json", STATE / "peers.json", STATE / "tasks.db"
-WAKE = STATE.parent / "wake"
+WAKE = STATE / "wake"          # the brain's loop watches this; inside peerlink/ so peerlink needs nothing else
+WAKE_EVERY = 60               # seconds: at most one wake per minute, however many messages arrive
+_wake = {"last": 0.0, "pending": False}
 
 
 def init() -> None:
@@ -40,8 +42,16 @@ def peer_for_key(key: str) -> str | None:
     return load(KEYS).get(key_hash(key)) if key else None
 
 
-def wake() -> None:
-    WAKE.touch()
+def wake(clock=time.monotonic) -> None:
+    """Ask the brain to wake. Debounced: inside the window the wake is held, and flush_wake() sends it later."""
+    _wake["pending"] = True
+    flush_wake(clock)
+
+
+def flush_wake(clock=time.monotonic) -> None:
+    if _wake["pending"] and (not _wake["last"] or clock() - _wake["last"] >= WAKE_EVERY):
+        WAKE.touch()
+        _wake["last"], _wake["pending"] = clock(), False
 
 
 def now() -> str:
