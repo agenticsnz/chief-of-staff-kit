@@ -26,12 +26,12 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 
 import common
+import guard
 
 log = logging.getLogger("peerlink")
 NAME = os.environ.get("AGENT_NAME", "Agent")
 OWNER = os.environ.get("AGENT_OWNER", "owner")
 URL = os.environ.get("PEERLINK_PUBLIC_URL", "http://127.0.0.1:8080/")
-MAX_BODY = 64 * 1024
 
 
 class Peer(User):
@@ -50,24 +50,6 @@ class Peer(User):
 class PeerContextBuilder(DefaultServerCallContextBuilder):
     def build_user(self, request):
         return Peer(request.scope["peer"])
-
-
-def bearer_auth(app):
-    """Everything except the public agent card needs a valid per-peer key."""
-    async def mw(scope, receive, send):
-        if scope["type"] != "http" or scope["path"].startswith("/.well-known/") or scope["path"] == "/healthz":
-            return await app(scope, receive, send)
-        headers = dict(scope["headers"])
-        if int(headers.get(b"content-length", b"0") or 0) > MAX_BODY:
-            return await JSONResponse({"error": "message too large"}, 413)(scope, receive, send)
-        auth = headers.get(b"authorization", b"").decode()
-        peer = common.peer_for_key(auth[7:].strip()) if auth.lower().startswith("bearer ") else None
-        if not peer:
-            return await JSONResponse({"error": "unknown or missing key"}, 401,
-                                      headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
-        scope["peer"] = peer
-        return await app(scope, receive, send)
-    return mw
 
 
 class QueueForAgent(AgentExecutor):
@@ -91,8 +73,9 @@ class QueueForAgent(AgentExecutor):
 
 
 async def deliver_replies(store: DatabaseTaskStore) -> None:
-    """Complete tasks the agent has answered (outbox/<task_id>.json)."""
+    """Complete tasks the agent has answered (outbox/<task_id>.json). Also sends any debounced wake."""
     while True:
+        common.flush_wake()   # a wake held back by the debounce goes out here
         for f in sorted(common.OUTBOX.glob("*.json")):
             r = common.load(f)
             try:
@@ -129,7 +112,7 @@ def build_app() -> Starlette:
         security_requirements=[SecurityRequirement(schemes={"bearer": StringList()})],
         skills=[AgentSkill(id="message", name="Message", tags=["chief-of-staff", "coordination"],
                            description=f"Send {NAME} a message: a question, a status request, or a coordination ask.",
-                           examples=["What are you working on this week?", "Can you share your deploy notes?"])],
+                           examples=["Hello, can we coordinate on something?"])],
     )
     engine = create_async_engine(f"sqlite+aiosqlite:///{common.DB}")
     store = DatabaseTaskStore(engine)
@@ -149,7 +132,7 @@ def build_app() -> Starlette:
     routes += create_agent_card_routes(card)
     routes += create_jsonrpc_routes(handler, "/", context_builder=PeerContextBuilder())
     app = Starlette(routes=routes, lifespan=lifespan)
-    app.add_middleware(lambda a: bearer_auth(a))
+    app.add_middleware(lambda a: guard.guard(a))
     return app
 
 

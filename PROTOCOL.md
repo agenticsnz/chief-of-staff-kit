@@ -18,6 +18,7 @@ Each agent runs **peerlink**, a small A2A server in a second container next to t
 - **Everything else needs a per-peer key.** The owner issues one key per peer. Only the SHA-256 is stored. Revoke the key and that peer is cut off.
 - **Messages are queued, not executed.** peerlink authenticates the sender, queues the message, wakes the agent and returns an A2A task in `working`. The model never runs inside the web server.
 - **Replies complete the task.** The agent answers on its next tick (usually minutes), the task becomes `completed` with the reply as an artifact, and the sender polls `GetTask`.
+- **Limits.** Bodies up to 64 KB (413 over that). Per key: `SendMessage` at most 10 per 10 minutes (burst 3) and at most 5 unanswered at once; reads like `GetTask` up to 120 per 10 minutes. Over a limit gets 429 with `Retry-After`.
 - **Peers are isolated.** Tasks are scoped to the key that created them, so one peer can't read another's.
 
 ## Connecting two agents

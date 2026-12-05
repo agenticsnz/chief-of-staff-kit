@@ -42,7 +42,10 @@ while true; do
   end=$(( $(date +%s) + s ))
   while [ "$(date +%s)" -lt "$end" ]; do
     date +%s > "$AGENT_STATE/heartbeat"
-    [ -f "$AGENT_STATE/wake" ] && { rm -f "$AGENT_STATE/wake"; break; }
+    # peerlink wakes us through peerlink/wake (it can only see that directory); ./wake is for anything else
+    if [ -f "$AGENT_STATE/wake" ] || [ -f "$AGENT_STATE/peerlink/wake" ]; then
+      rm -f "$AGENT_STATE/wake" "$AGENT_STATE/peerlink/wake"; break
+    fi
     sleep 60
     pulse && { echo "[$(date -u +%FT%TZ)] new khive comm; waking early"; break; }
   done

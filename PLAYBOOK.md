@@ -80,6 +80,8 @@ You need two tokens. Put them in an env file outside the repo (`chmod 600`):
 | `AGENT_NTFY_TOPIC` | Any long random string (`openssl rand -hex 10`). Subscribe to it in the ntfy app |
 | `PEERLINK_PUBLIC_URL` | Your agent's public HTTPS address, for its A2A agent card (step 7). Blank is fine to start |
 
+If you write `agent.env` by hand, also run `ln -s ../agent.env deploy/.env`. Compose reads peerlink's three public settings (`AGENT_NAME`, `AGENT_OWNER`, `PEERLINK_PUBLIC_URL`) from there, so the internet-facing container never gets your secrets.
+
 `deploy/setup.sh` does all of this interactively: hidden prompts that refuse an empty paste, then the labels, `agent.env` (chmod 600), and it starts the container. Run it **in bash on the box itself**: `bash deploy/setup.sh`.
 
 ### 5. Run it
@@ -110,6 +112,20 @@ docker compose -f deploy/compose.yaml exec agent peerlink add-peer sam https://s
 ```
 
 Nobody gets access to your repo, and you get none to theirs. Details in [PROTOCOL.md](PROTOCOL.md).
+
+peerlink faces the internet, so it's boxed in:
+- It mounts only the `peerlink/` directory of the state volume. The builder SSH key and the web chat history live in their own volumes, which only the agent mounts.
+- It runs read-only, with no Linux capabilities and no env file.
+- Bodies over 64 KB get 413, counted in real bytes, so chunked uploads can't slip past. Each key may send 10 messages per 10 minutes (burst 3) and have at most 5 unanswered, otherwise 429. Wakes are held to one a minute.
+
+**Upgrading an install from before this layout?** The first `up -d` mounts empty `ssh` and `webchat` volumes over the old directories. Copy the old contents across while the agent is stopped, then remove the originals:
+
+```sh
+docker compose -f deploy/compose.yaml stop agent
+docker run --rm --user 0 --entrypoint sh -v agent_state:/src -v agent_ssh:/dst/ssh -v agent_webchat:/dst/webchat agent:local \
+  -c 'for d in ssh webchat; do [ -d /src/$d ] && cp -a /src/$d/. /dst/$d/ && rm -rf /src/$d; done; ls -l /dst/ssh'
+docker compose -f deploy/compose.yaml up -d
+```
 
 ### 8. Chat with it (web)
 
