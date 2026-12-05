@@ -1,92 +1,72 @@
 """peerlink CLI.
 
-For the agent (no TTY needed):
+For the agent (no TTY needed; works on the shared exchange only):
   peerlink inbox                      queued messages from peers (JSON)
   peerlink reply <task_id> <file>     answer one; the server completes the peer's A2A task
-  peerlink send <peer> <file>         message another agent (A2A SendMessage); prints the task id
-  peerlink check                      poll our outbound tasks; prints any that changed (JSON)
-  peerlink peers                      known peers (names and URLs, never keys)
+  peerlink send <peer> <file>         message another agent; the server sends it within 5 s (prints a request id)
+  peerlink check                      outbound updates since the last check: task ids, answers, errors (JSON)
+  peerlink peers                      names of the peers you can message (never URLs or keys)
 
-For the owner only (needs an interactive terminal: docker exec -it ...):
-  peerlink issue-key <peer>           create the key a peer uses to reach us; shown once
-  peerlink revoke <peer>              cut a peer off
-  peerlink add-peer <name> <url>      store a peer's endpoint and the key THEY gave us (hidden prompt)
+For the owner only, inside the peerlink container with a terminal
+(docker compose -f deploy/compose.yaml exec peerlink peerlink <command>):
+  peerlink issue-key <peer> [--days N]   create the key a peer uses to reach us; shown once, only its hash is kept
+  peerlink revoke <peer>                 cut a peer off
+  peerlink add-peer <name> <url>         store a peer's endpoint and the key THEY gave us (hidden prompt)
+  peerlink peers                         also shows peer URLs and key dates (created, last used, expires)
 """
-import asyncio
 import getpass
 import json
+import os
 import secrets
 import sys
+import time
+import uuid
 
 import common
 
+ADMIN = {"issue-key", "revoke", "add-peer"}
 
-def need_tty(cmd: str) -> None:
+
+def admin_only(cmd: str, args: list) -> None:
+    if common.ROLE != "server":
+        sys.exit(f"{cmd}: not available here. Peer keys and tokens live only in the peerlink container.\n"
+                 f"The owner runs it there: {common.ADMIN} {cmd} {' '.join(args) or '...'}")
     if not sys.stdin.isatty():
-        sys.exit(f"{cmd}: owner-only; run it yourself with `docker exec -it ... peerlink {cmd}`")
+        sys.exit(f"{cmd}: owner-only; needs an interactive terminal ({common.ADMIN} {cmd} ...)")
 
 
-async def client_for(peer: str):
-    import httpx
-    from a2a.client import ClientConfig, create_client
-    p = common.load(common.PEERS).get(peer)
-    if not p:
-        sys.exit(f"unknown peer: {peer} (the owner adds peers with add-peer)")
-    http = httpx.AsyncClient(headers={"Authorization": f"Bearer {p['token']}"}, timeout=30)
-    return await create_client(agent=p["url"], client_config=ClientConfig(streaming=False, httpx_client=http),
-                               resolver_http_kwargs={"timeout": 30})
-
-
-async def send(peer: str, text: str) -> None:
-    from a2a.helpers import new_text_message
-    from a2a.types import Role, SendMessageRequest
-    c = await client_for(peer)
-    task_id, state = None, None
-    async for chunk in c.send_message(SendMessageRequest(message=new_text_message(text, role=Role.ROLE_USER))):
-        t = getattr(chunk, "task", None) or (chunk[0] if isinstance(chunk, tuple) else None)
-        if t is not None and getattr(t, "id", ""):
-            task_id, state = t.id, t.status.state
-    await c.close()
-    if not task_id:
-        sys.exit("peer did not return a task")
-    common.save(common.SENT / f"out-{task_id}.json",
-                {"peer": peer, "task_id": task_id, "text": text, "sent": common.now(), "state": int(state)})
-    print(json.dumps({"peer": peer, "task_id": task_id, "state": int(state)}))
-
-
-async def check() -> None:
-    from a2a.helpers import get_artifact_text
-    from a2a.types import GetTaskRequest, TaskState
-    done = {TaskState.TASK_STATE_COMPLETED, TaskState.TASK_STATE_FAILED, TaskState.TASK_STATE_REJECTED,
-            TaskState.TASK_STATE_CANCELED}
-    changed = []
-    for f in sorted(common.SENT.glob("out-*.json")):
-        s = common.load(f)
-        if s.get("state") in {int(x) for x in done}:
-            continue
+def take_results() -> list:
+    """Consume results/: rename first (atomic), so an update the server writes meanwhile is kept for next time."""
+    out = []
+    for f in sorted(common.RESULTS.glob("*.json")):
+        taken = f.with_name(f".taken-{os.getpid()}-{f.name}")
         try:
-            c = await client_for(s["peer"])
-            t = await c.get_task(GetTaskRequest(id=s["task_id"]))
-            await c.close()
-        except Exception as e:  # unreachable peer: report, keep polling later
-            changed.append({"peer": s["peer"], "task_id": s["task_id"], "error": str(e)[:200]})
+            f.rename(taken)
+        except OSError:
             continue
-        if int(t.status.state) != s.get("state"):
-            s["state"] = int(t.status.state)
-            s["reply"] = "\n".join(get_artifact_text(a) for a in t.artifacts)[:20000]
-            common.save(f, s)
-            changed.append({"peer": s["peer"], "task_id": s["task_id"],
-                            "state": TaskState.Name(t.status.state), "reply": s["reply"]})
-    print(json.dumps(changed))
+        r = common.load(taken)
+        taken.unlink(missing_ok=True)
+        if r:
+            out.append(r)
+    return out
+
+
+def peer_names() -> list:
+    return [n for n in common.load(common.NAMES).get("peers", []) if isinstance(n, str)]
 
 
 def main() -> None:
-    common.init()
+    server = common.ROLE == "server"
+    common.init(server=server)
     a = sys.argv[1:]
     cmd = a[0] if a else ""
+    if cmd in ADMIN:
+        admin_only(cmd, a[1:])
     if cmd == "inbox":
         print(json.dumps([common.load(f) for f in sorted(common.INBOX.glob("*.json"))]))
     elif cmd == "reply" and len(a) == 3:
+        if not common.valid_name(a[1]):
+            sys.exit(f"bad task id: {a[1]}")
         item = common.load(common.INBOX / f"{a[1]}.json")
         if not item:
             sys.exit(f"no queued message {a[1]}")
@@ -94,32 +74,54 @@ def main() -> None:
                     {"task_id": a[1], "peer": item["peer"], "text": open(a[2]).read()[:20000]})
         print("queued reply; delivered within 5 s")
     elif cmd == "send" and len(a) == 3:
-        asyncio.run(send(a[1], open(a[2]).read()[:20000]))
+        names = peer_names()
+        if a[1] not in names:
+            sys.exit(f"unknown peer: {a[1]} (known: {', '.join(names) or 'none'}; the owner adds peers)")
+        req = uuid.uuid4().hex
+        common.save(common.REQUESTS / f"{req}.json",
+                    {"peer": a[1], "text": open(a[2]).read()[:20000], "requested": common.now()})
+        print(json.dumps({"request_id": req, "peer": a[1], "status": "queued",
+                          "note": "the server sends it within 5 s; `peerlink check` shows the task id, then the answer"}))
     elif cmd == "check":
-        asyncio.run(check())
+        print(json.dumps(take_results()))
+    elif cmd == "peers" and not server:
+        print(json.dumps(peer_names()))
     elif cmd == "peers":
-        print(json.dumps({k: {"url": v["url"]} for k, v in common.load(common.PEERS).items()}))
-    elif cmd == "issue-key" and len(a) == 2:
-        need_tty(cmd)
+        print(json.dumps({
+            "outbound": {k: {"url": v.get("url")} for k, v in common.load(common.PEERS).items()},
+            "inbound": sorted(({k: e.get(k) for k in ("peer", "created_at", "last_used", "expires_at")}
+                               for e in common.keys().values()), key=lambda e: e["peer"] or "")}, indent=2))
+    elif cmd == "issue-key" and len(a) in (2, 4) and (len(a) == 2 or a[2] == "--days"):
+        if not common.valid_name(a[1]):
+            sys.exit("peer names: letters, digits, - and _ only")
+        expires = None
+        if len(a) == 4:
+            if not a[3].isdigit() or int(a[3]) < 1:
+                sys.exit("--days needs a whole number of days")
+            expires = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + int(a[3]) * 86400))
         key = "pl_" + secrets.token_urlsafe(32)
-        keys = {h: p for h, p in common.load(common.KEYS).items() if p != a[1]}
-        keys[common.key_hash(key)] = a[1]
-        common.save(common.KEYS, keys)
-        print(f"Key for {a[1]} (shown once, send it to them privately):\n{key}")
+        with common.locked():
+            table = {h: v for h, v in common.load(common.KEYS).items() if common.entry(v).get("peer") != a[1]}
+            table[common.key_hash(key)] = {"peer": a[1], "created_at": common.now(), "last_used": None,
+                                           "expires_at": expires}
+            common.save(common.KEYS, table)
+        print(f"Key for {a[1]} (shown once, send it to them privately; expires {expires or 'never'}):\n{key}")
     elif cmd == "revoke" and len(a) == 2:
-        need_tty(cmd)
-        keys = common.load(common.KEYS)
-        common.save(common.KEYS, {h: p for h, p in keys.items() if p != a[1]})
-        print(f"revoked {a[1]}")
+        with common.locked():
+            table = common.load(common.KEYS)
+            kept = {h: v for h, v in table.items() if common.entry(v).get("peer") != a[1]}
+            common.save(common.KEYS, kept)
+        print(f"revoked {a[1]} ({len(table) - len(kept)} key(s) removed)")
     elif cmd == "add-peer" and len(a) == 3:
-        need_tty(cmd)
+        if not common.valid_name(a[1]):
+            sys.exit("peer names: letters, digits, - and _ only")
         token = getpass.getpass(f"Key {a[1]} gave you (hidden): ").strip()
         if not token:
             sys.exit("empty key; nothing saved")
         peers = common.load(common.PEERS)
         peers[a[1]] = {"url": a[2], "token": token}
         common.save(common.PEERS, peers)
-        print(f"saved peer {a[1]} -> {a[2]} (key {len(token)} chars)")
+        print(f"saved peer {a[1]} -> {a[2]} (key {len(token)} chars); the agent sees the name within 5 s")
     else:
         print(__doc__)
         sys.exit(2)

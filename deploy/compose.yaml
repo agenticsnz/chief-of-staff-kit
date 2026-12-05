@@ -24,8 +24,11 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
   # A2A front door. Publish port 8080 through a tunnel (Tailscale Funnel or Cloudflare Tunnel).
-  # Internet-facing, so it sees only the peerlink/ directory of the state volume, runs read-only with
-  # no capabilities, and gets no secrets: just the three settings it needs.
+  # Internet-facing, so it runs read-only with no capabilities and gets no secrets: just the settings it
+  # needs. It sees two places: the peerlink/ directory of the state volume (the exchange with the agent:
+  # inbox, outbox, outbound requests, results, wake), and its own peerlink volume (peer key hashes, peer
+  # tokens, task store), which nothing else mounts. Key admin runs only here:
+  #   docker compose -f deploy/compose.yaml exec peerlink peerlink issue-key <name>
   peerlink:
     image: agent:local
     command: ["/home/node/.peerlink/bin/python", "/opt/agent/peerlink/server.py"]
@@ -33,11 +36,14 @@ services:
       AGENT_NAME: ${AGENT_NAME:-Agent}
       AGENT_OWNER: ${AGENT_OWNER:-owner}
       PEERLINK_PUBLIC_URL: ${PEERLINK_PUBLIC_URL:-http://127.0.0.1:8080/}
+      PEERLINK_PRIVATE: /home/node/.peerlink-private
+      PEERLINK_ROLE: server
     volumes:
       - type: volume
         source: state
         target: /home/node/.agent/peerlink
         volume: { subpath: peerlink }
+      - peerlink:/home/node/.peerlink-private   # peerlink only: keys.json, peers.json, tasks.db, sent/
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -57,3 +63,4 @@ volumes:
   work:
   models:
   claude:
+  peerlink:

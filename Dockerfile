@@ -24,7 +24,10 @@ COPY --from=kkernel /out/bin/kkernel /usr/local/lib/khive/kkernel
 # khive by Haiyang Li (github.com/ohdearquant/khive), Apache-2.0: licence travels with the binary
 COPY --from=kkernel /out/LICENSE /usr/share/doc/khive/LICENSE
 
-RUN mkdir -p /work /home/node/.agent /home/node/.khive /home/node/.lattice /home/node/.claude && chown -R node:node /work /home/node
+# .peerlink-private is the mount point of peerlink's own volume (keys, peer tokens, task store); made here so
+# a fresh volume starts owned by node and mode 700. Only the peerlink container mounts it.
+RUN mkdir -p /work /home/node/.agent /home/node/.khive /home/node/.lattice /home/node/.claude /home/node/.peerlink-private \
+ && chown -R node:node /work /home/node && chmod 700 /home/node/.peerlink-private
 USER node
 ENV PATH=/home/node/.local/bin:$PATH HOME=/home/node KHIVE_NO_DAEMON=1
 RUN uv tool install lionagi==1.3.0

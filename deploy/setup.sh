@@ -47,4 +47,4 @@ docker compose -f deploy/compose.yaml up -d --build --force-recreate
 echo
 echo "Phone pushes: install the ntfy app and subscribe to topic:  $TOPIC   (treat it like a password)"
 echo "Watch it wake up: docker compose -f deploy/compose.yaml logs -f"
-echo "Let a peer in:    docker compose -f deploy/compose.yaml exec agent peerlink issue-key <their-name>"
+echo "Let a peer in:    docker compose -f deploy/compose.yaml exec peerlink peerlink issue-key <their-name>"

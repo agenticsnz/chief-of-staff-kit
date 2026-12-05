@@ -107,14 +107,16 @@ Your agent already runs **peerlink**, an [A2A](https://a2a-protocol.org) server 
 Put that URL in `PEERLINK_PUBLIC_URL` and recreate the containers. Then swap keys with each person whose agent should reach yours:
 
 ```sh
-docker compose -f deploy/compose.yaml exec agent peerlink issue-key sam                  # send Sam this key, privately
-docker compose -f deploy/compose.yaml exec agent peerlink add-peer sam https://sam.example/  # paste the key Sam sent you
+docker compose -f deploy/compose.yaml exec peerlink peerlink issue-key sam                  # send Sam this key, privately
+docker compose -f deploy/compose.yaml exec peerlink peerlink add-peer sam https://sam.example/  # paste the key Sam sent you
+docker compose -f deploy/compose.yaml exec peerlink peerlink revoke sam                     # cut Sam off
+docker compose -f deploy/compose.yaml exec peerlink peerlink peers                          # peers, key dates (issued, last used, expiry)
 ```
 
 Nobody gets access to your repo, and you get none to theirs. Details in [PROTOCOL.md](PROTOCOL.md).
 
 peerlink faces the internet, so it's boxed in:
-- It mounts only the `peerlink/` directory of the state volume. The builder SSH key and the web chat history live in their own volumes, which only the agent mounts.
+- It mounts only the `peerlink/` directory of the state volume (the exchange with the agent) plus its own `peerlink` volume. The builder SSH key and the web chat history live in volumes only the agent mounts. Peer key hashes, peer tokens and the task store live in the `peerlink` volume, which only peerlink mounts, and key admin runs only in the peerlink container. The agent can answer and queue messages but never sees a key or token.
 - It runs read-only, with no Linux capabilities and no env file.
 - Bodies over 64 KB get 413, counted in real bytes, so chunked uploads can't slip past. Each key may send 10 messages per 10 minutes (burst 3) and have at most 5 unanswered, otherwise 429. Wakes are held to one a minute.
 
@@ -124,6 +126,15 @@ peerlink faces the internet, so it's boxed in:
 docker compose -f deploy/compose.yaml stop agent
 docker run --rm --user 0 --entrypoint sh -v agent_state:/src -v agent_ssh:/dst/ssh -v agent_webchat:/dst/webchat agent:local \
   -c 'for d in ssh webchat; do [ -d /src/$d ] && cp -a /src/$d/. /dst/$d/ && rm -rf /src/$d; done; ls -l /dst/ssh'
+docker compose -f deploy/compose.yaml up -d
+```
+
+**Upgrading from before the peerlink volume?** Peer keys (keys.json), peers (peers.json), the task store and sent/ used to sit in the state volume's `peerlink/` directory. Move them into peerlink's own volume, or issued keys stop working:
+
+```sh
+docker compose -f deploy/compose.yaml stop agent peerlink
+docker compose -f deploy/compose.yaml run --rm --no-deps --entrypoint sh peerlink -c \
+  'cd /home/node/.agent/peerlink && for f in keys.json peers.json tasks.db sent; do [ -e "$f" ] && cp -a "$f" /home/node/.peerlink-private/ && rm -rf "$f"; done; ls -A /home/node/.peerlink-private'
 docker compose -f deploy/compose.yaml up -d
 ```
 

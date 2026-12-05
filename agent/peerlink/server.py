@@ -3,6 +3,9 @@
 It authenticates the peer (one bearer key per peer), queues the message for the agent, wakes it,
 and leaves the A2A task `working`. When the agent writes a reply to the outbox, the task is completed
 with the reply as an artifact. Peers poll `GetTask`. The model never runs inside this process.
+
+Outbound, the agent only queues requests; this process sends them with peer tokens that only it holds
+(see outbound.py). Keys, tokens and the task store live on a volume only this container mounts.
 """
 import asyncio
 import contextlib
@@ -27,6 +30,7 @@ from starlette.responses import JSONResponse
 
 import common
 import guard
+import outbound
 
 log = logging.getLogger("peerlink")
 NAME = os.environ.get("AGENT_NAME", "Agent")
@@ -72,13 +76,58 @@ class QueueForAgent(AgentExecutor):
         raise NotImplementedError("cancel is not supported")
 
 
-async def deliver_replies(store: DatabaseTaskStore) -> None:
-    """Complete tasks the agent has answered (outbox/<task_id>.json). Also sends any debounced wake."""
+async def a2a_client(p: dict):
+    import httpx
+    from a2a.client import ClientConfig, create_client
+    http = httpx.AsyncClient(headers={"Authorization": f"Bearer {p['token']}"}, timeout=30)
+    return await create_client(agent=p["url"], client_config=ClientConfig(streaming=False, httpx_client=http),
+                               resolver_http_kwargs={"timeout": 30})
+
+
+async def send_one(p: dict, text: str) -> tuple[str, str]:
+    from a2a.types import SendMessageRequest
+    c = await a2a_client(p)
+    task_id, state = None, None
+    try:
+        async for chunk in c.send_message(SendMessageRequest(message=new_text_message(text, role=Role.ROLE_USER))):
+            t = getattr(chunk, "task", None) or (chunk[0] if isinstance(chunk, tuple) else None)
+            if t is not None and getattr(t, "id", ""):
+                task_id, state = t.id, t.status.state
+    finally:
+        await c.close()
+    if not task_id:
+        raise RuntimeError("peer did not return a task")
+    return task_id, TaskState.Name(state)
+
+
+async def get_one(p: dict, task_id: str) -> tuple[str, str]:
+    from a2a.helpers import get_artifact_text
+    from a2a.types import GetTaskRequest
+    c = await a2a_client(p)
+    try:
+        t = await c.get_task(GetTaskRequest(id=task_id))
+    finally:
+        await c.close()
+    return TaskState.Name(t.status.state), "\n".join(get_artifact_text(a) for a in t.artifacts)
+
+
+async def work_loop(store: DatabaseTaskStore) -> None:
+    """Every 5 s: complete tasks the agent has answered (outbox/<task_id>.json), send the agent's queued outbound
+    messages, poll the peers' tasks for answers, publish peer names, and send any debounced wake."""
     while True:
         common.flush_wake()   # a wake held back by the debounce goes out here
+        for step in (common.init, outbound.publish_names):
+            try:
+                step()
+            except Exception as e:
+                log.warning("%s failed: %s", step.__name__, e)
         for f in sorted(common.OUTBOX.glob("*.json")):
             r = common.load(f)
             try:
+                if not common.valid_name(f.stem) or r.get("task_id") != f.stem or not r.get("peer"):
+                    f.unlink()
+                    log.warning("dropped malformed reply file %s", f.name)
+                    continue
                 ctx = ServerCallContext(user=Peer(r["peer"]))
                 task = await store.get(r["task_id"], ctx)
                 if task is None:
@@ -87,16 +136,24 @@ async def deliver_replies(store: DatabaseTaskStore) -> None:
                 task.status.state = TaskState.TASK_STATE_COMPLETED
                 task.status.message.CopyFrom(new_text_message(r["text"], role=Role.ROLE_AGENT))
                 await store.save(task, ctx)
-                f.rename(common.SENT / f"reply-{f.name}")
+                common.save(common.SENT / f"reply-{f.name}", r)   # private volume: copy, then remove
+                f.unlink()
                 (common.INBOX / f.name).unlink(missing_ok=True)
                 log.info("delivered reply for %s to %s", r["task_id"], r["peer"])
             except Exception as e:  # keep the loop alive; leave the file for a retry
                 log.warning("reply %s not delivered: %s", f.name, e)
+        for step in (outbound.process_requests(send_one), outbound.poll_sent(get_one)):
+            try:
+                await step
+            except Exception as e:
+                log.warning("outbound step failed: %s", e)
         await asyncio.sleep(5)
 
 
 def build_app() -> Starlette:
-    common.init()
+    common.init(server=True)
+    if common.PRIVATE == common.STATE:
+        log.warning("PEERLINK_PRIVATE is unset: keys and tokens sit in the shared exchange (legacy layout)")
     card = AgentCard(
         name=NAME,
         description=(f"{NAME} is the chief of staff (an AI agent) for GitHub user @{OWNER}. It answers questions "
@@ -120,7 +177,7 @@ def build_app() -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
-        t = asyncio.create_task(deliver_replies(store))
+        t = asyncio.create_task(work_loop(store))
         yield
         t.cancel()
 
