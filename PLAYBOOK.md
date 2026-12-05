@@ -76,13 +76,15 @@ You need two tokens. Put them in an env file outside the repo (`chmod 600`):
 | Key | Where from |
 |---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` on any machine with Claude Code (it starts `sk-ant-oat`), or set `ANTHROPIC_API_KEY` instead |
-| `GH_TOKEN` | A fine-grained token: your repos; Contents, Issues, Pull requests, Actions, Workflows, Secrets RW; Metadata R |
+| `GH_TOKEN` | A narrow fine-grained token: Only select repositories (the home repo, plus private repos it tracks); Issues RW; Pull requests, Contents, Actions, Commit statuses and Metadata read; nothing else. Click-by-click in [docs/security/tokens.md](docs/security/tokens.md) |
 | `AGENT_NTFY_TOPIC` | Any long random string (`openssl rand -hex 10`). Subscribe to it in the ntfy app |
 | `PEERLINK_PUBLIC_URL` | Your agent's public HTTPS address, for its A2A agent card (step 7). Blank is fine to start |
 
 If you write `agent.env` by hand, also run `ln -s ../agent.env deploy/.env`. Compose reads peerlink's three public settings (`AGENT_NAME`, `AGENT_OWNER`, `PEERLINK_PUBLIC_URL`) from there, so the internet-facing container never gets your secrets.
 
 `deploy/setup.sh` does all of this interactively: hidden prompts that refuse an empty paste, then the labels, `agent.env` (chmod 600), and it starts the container. Run it **in bash on the box itself**: `bash deploy/setup.sh`.
+
+To swap a token later, run `bash deploy/rotate-tokens.sh gh`. It asks with hidden input and checks the new token's reach before saving it. The token must not be able to push, and it must not see your ops repo if you set `AGENT_DEPLOY_REPO`. Then it replaces only the `GH_TOKEN` line, keeps chmod 600 and recreates the container. If you auto-deploy from Actions, the deploy workflow gets **its own** token (Actions RW on the ops repo only), never `GH_TOKEN`: `AGENT_DEPLOY_REPO=owner/ops bash deploy/rotate-tokens.sh deploy`.
 
 ### 5. Run it
 
@@ -194,6 +196,35 @@ The agent only needs SSH for one thing: the `boss` relay. So don't give its key 
 4. **Prove it:** `boss sessions` and `boss send` still work, while `ssh ... you@builder id`, `ssh -t ...` and `ssh -L ...` are refused, and the log shows both.
 
 Without `--strict-mcp-config`, the relay would still load your MCP servers and claude.ai connectors (mail, drive and so on), so keep it. The agent then can't read status over SSH. It asks a builder session with `boss ask`, which the rules already tell it to do. Merging doesn't update the gate on your builders: copy it again after you change it. To rotate the key, generate a new one in the container, add a second locked line, prove it, then remove the old line and the old key files.
+
+### Giving the agent its own networks
+
+If you publish through a cloudflared container on a Docker network shared with your other services, the agent can reach all of them by name. So can peerlink, which faces the internet. Give each of them a network of its own that only cloudflared also joins:
+
+```yaml
+# The agent's compose file
+services:
+  agent:
+    networks: { edge-agent: { aliases: [agent] } }
+  peerlink:
+    networks: { edge-agent-peerlink: { aliases: [peerlink] } }
+networks:
+  edge-agent: { external: true }
+  edge-agent-peerlink: { external: true }
+```
+
+```yaml
+# cloudflared's compose file
+services:
+  cloudflared:
+    networks: [edge, edge-agent, edge-agent-peerlink]
+networks:
+  edge: { external: true }
+  edge-agent: { external: true }
+  edge-agent-peerlink: { external: true }
+```
+
+Create the networks first (`docker network create edge-agent`, and the same for `edge-agent-peerlink`). Join cloudflared to them before you move the agent off the shared network, so its hostnames never go dark. Plain bridge networks keep outbound internet, which the agent needs for Anthropic, GitHub, ntfy and SSH to builders, and peerlink for outbound A2A sends. Don't mark them `internal`. The agent and peerlink then talk only through the shared volume. Prove it from inside: `getent hosts <another service>` fails in both containers, `curl https://api.github.com` works, and `boss sessions` still lists. Containers can still reach the host through `host.docker.internal`, so bind host ports to `127.0.0.1` and keep the services behind them authenticated. The kit's own compose (no cloudflared container, ports on `127.0.0.1`) puts both on its default network. Splitting them there works the same way.
 
 Then, from the container:
 

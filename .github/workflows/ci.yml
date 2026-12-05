@@ -8,18 +8,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: shellcheck
-        run: shellcheck -S warning agent/*.sh tests/*.sh tests/stubs/*
+        run: shellcheck -S warning agent/*.sh deploy/*.sh tests/*.sh tests/stubs/*
       - name: json + yaml parse
         run: |
           jq . agent/mcp.json >/dev/null
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" deploy/compose.yaml
       - name: python syntax
         run: python3 -m py_compile agent/peerlink/*.py agent/webchat/*.py tests/*.py
-      - name: tick, notify and gate tests
+      - name: tick, notify, gate and rotate-tokens tests
         run: |
           tests/tick_test.sh
           tests/notify_test.sh
           tests/gate_test.sh
+          tests/rotate_tokens_test.sh
       - name: web chat and peerlink tests
         run: |
           python3 -m venv /tmp/venv

@@ -5,7 +5,7 @@ ok=0
 [ -n "${GH_TOKEN:-}" ] || { echo "missing env: GH_TOKEN"; ok=1; }
 for v in AGENT_HOME_REPO AGENT_OWNER; do [ -n "${!v:-}" ] || { echo "missing env: $v"; ok=1; }; done
 [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ] || { echo "missing env: CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY)"; ok=1; }
-gh auth setup-git >/dev/null 2>&1 || true
+# No git credential helper: the agent never pushes, and its GH_TOKEN has no Contents write (docs/security/tokens.md).
 git config --global user.name  "${AGENT_GIT_NAME:-${AGENT_NAME:-Agent}}"
 git config --global user.email "${AGENT_GIT_EMAIL:-agent@users.noreply.github.com}"
 git config --global init.defaultBranch main

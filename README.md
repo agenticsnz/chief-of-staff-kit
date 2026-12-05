@@ -26,7 +26,8 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
 | `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0) |
-| `deploy/` | Compose file and a one-time setup script |
+| `deploy/` | Compose file, a one-time setup script, and `rotate-tokens.sh` to swap GitHub tokens safely |
+| `docs/security/tokens.md` | Click-by-click design for the agent's narrow GitHub token and a separate deploy token |
 | `tests/` | Briefing, notify rate-limit, SSH gate and web chat guard tests, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
 
 ## Quick start
