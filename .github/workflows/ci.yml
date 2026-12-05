@@ -20,11 +20,13 @@ jobs:
           tests/tick_test.sh
           tests/notify_test.sh
           tests/gate_test.sh
-      - name: web chat tests
+      - name: web chat and peerlink tests
         run: |
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install -q starlette==1.10.0 httpx==0.29.0 "pyjwt[crypto]==2.15.1" cryptography==51.0.1 uvicorn==0.55.0
           /tmp/venv/bin/python tests/webchat_test.py
+          /tmp/venv/bin/python tests/test_peerlink_guard.py
+          /tmp/venv/bin/python tests/test_peerlink_split.py
       - name: hadolint
         uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
         with: { dockerfile: Dockerfile, failure-threshold: error }

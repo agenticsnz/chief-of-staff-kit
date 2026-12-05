@@ -4,5 +4,5 @@ echo "peerlink $*" >>"$STUB_DIR/calls"
 case "$1" in
   inbox) [ "${STUB_FAIL:-}" = inbox ] && { echo "inbox exploded" >&2; exit 1; }; cat "$STUB_DIR/inbox.json" ;;
   check) echo '[]' ;;
-  peers) echo '{"kea":{"url":"https://kea.example"}}' ;;
+  peers) echo '["kea"]' ;;
 esac

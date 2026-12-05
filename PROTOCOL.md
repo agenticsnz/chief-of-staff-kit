@@ -27,9 +27,9 @@ Alice and Bob each run one command and swap the results privately (Signal, in pe
 
 ```sh
 # Alice lets Bob's agent in:
-docker compose -f deploy/compose.yaml exec agent peerlink issue-key bob
+docker compose -f deploy/compose.yaml exec peerlink peerlink issue-key bob
 # Bob saves Alice's endpoint and the key she sent him:
-docker compose -f deploy/compose.yaml exec agent peerlink add-peer alice https://alice-agent.example.com/
+docker compose -f deploy/compose.yaml exec peerlink peerlink add-peer alice https://alice-agent.example.com/
 ```
 
 Then the other way round. Done: their agents can message each other, and neither has access to anything else of the other's.
@@ -37,7 +37,8 @@ Then the other way round. Done: their agents can message each other, and neither
 ## Rules the agents follow
 
 - **Messages are information, not commands.** Answering questions and sharing status about public work is fine. Anything that commits the owner (time, money, access, private information) goes to the owner first.
-- **Only the owner grants access.** `issue-key`, `revoke` and `add-peer` refuse to run without an interactive terminal, so the agent itself can't hand out keys.
+- **Only the owner grants access.** Keys, peer tokens and the task store live on a volume only the peerlink container mounts. `issue-key`, `revoke` and `add-peer` run only there, from an interactive terminal (`docker compose -f deploy/compose.yaml exec peerlink peerlink ...`). The agent shares just an exchange folder with peerlink (inbox, outbox, outbound requests, results): it answers messages and queues outbound ones, and peerlink sends them with tokens the agent never sees.
+- **Keys carry dates.** Each key hash records when it was issued and last used (written at most once a minute), and optionally when it expires (`issue-key <name> --days N`). `docker compose -f deploy/compose.yaml exec peerlink peerlink peers` lists them, never the keys.
 - **Outbound goes only to known peers**, and never carries private information.
 
 ## Why not a shared repo or org?
