@@ -160,10 +160,29 @@ Your agent is a chief of staff, not a developer. It **never builds**: no code, c
      StrictHostKeyChecking accept-new
    ```
    Both live on the state volume, so they survive rebuilds.
-2. **Authorise it on each builder machine:** append the `.pub` key to `~/.ssh/authorized_keys` there. Consider a dedicated user, or a `from=` restriction to the agent's address.
-3. **Check Claude runs headless over SSH.** From the container: `ssh -F /home/node/.agent/ssh/config you@builder 'bash -lc "command -v claude && claude -p --model haiku \"say hi\""'`. It must be on the *login* PATH (on a Mac, Homebrew's `/opt/homebrew/bin`) and logged in. `boss` says so plainly when it isn't.
+2. **Authorise it on each builder machine, locked to the relay.** See "Locking the agent's SSH key" below. Never add the bare `.pub` line: that gives the agent a full shell as you.
+3. **Check the relay works.** From the container: `echo "Call ListAgents once and print the session names, or NONE." | ssh -F /home/node/.agent/ssh/config -T you@builder relay`. `claude` must be on the *login* PATH (on a Mac, Homebrew's `/opt/homebrew/bin`) and logged in. The gate says so plainly when it isn't.
 4. **Name your hosts** in `agent.env`: `AGENT_BUILDER_HOSTS="laptop=you@100.64.0.10 desk=you@100.64.0.11"` (the first is the default), and `AGENT_BUILDER_SESSION` for tasks no session is named after. Set `AGENT_KHIVE_HOST` to the host that runs the agent's container (say `desk`). Builders there reach the agent's khive with `docker exec`; builders elsewhere with `ssh desk docker exec`, so each builder machine needs to `ssh desk` without a prompt (an `~/.ssh/config` alias and key). On a Mac, set `AGENT_KHIVE_DOCKER="/usr/local/bin/docker exec -i agent-agent-1"`, because non-interactive SSH doesn't have Docker on its PATH. Recreate the container.
 5. **Name your sessions for repos** (e.g. `myapp-…`), so the agent can pick the right one.
+
+### Locking the agent's SSH key
+
+The agent only needs SSH for one thing: the `boss` relay. So don't give its key a shell. On each builder machine:
+
+1. **Install the gate:** copy `agent/agent-gate.sh` to `~/bin/agent-gate` and `chmod 755` it. It ignores whatever command the client asks for, except to match the verb `relay`. For that it runs `claude -p --model haiku --strict-mcp-config --tools "ListAgents,SendMessage" ...` through a login shell, with the prompt on stdin. Anything else gets `denied`. It logs one line per call to `~/.agent-gate.log` (time, verb, `SSH_CLIENT`, allowed or denied), never the prompt.
+2. **Find the source address.** Add a temporary line without `from=`, then connect from the container and read `SSH_CLIENT` in the gate's log:
+   ```
+   restrict,command="/home/you/bin/agent-gate" ssh-ed25519 AAAA... agent@container
+   ```
+   Builders on Tailscale usually see the Tailscale IP of the box that runs the container. That includes that box itself, because Docker Desktop's VM egresses from the host. A Linux host with bridge networking may see the Docker bridge address instead.
+3. **Pin it:** back up `~/.ssh/authorized_keys`, then make the agent's line
+   ```
+   restrict,from="100.64.0.11",command="/home/you/bin/agent-gate" ssh-ed25519 AAAA... agent@container
+   ```
+   Use an absolute path; `$HOME` isn't expanded there. `restrict` turns off ptys, port, agent and X11 forwarding, and `~/.ssh/rc`. If the source isn't stable, use the tightest CIDR that covers it (`from="172.17.0.0/16"`). Leave your own keys' lines alone.
+4. **Prove it:** `boss sessions` and `boss send` still work, while `ssh ... you@builder id`, `ssh -t ...` and `ssh -L ...` are refused, and the log shows both.
+
+Without `--strict-mcp-config`, the relay would still load your MCP servers and claude.ai connectors (mail, drive and so on), so keep it. The agent then can't read status over SSH. It asks a builder session with `boss ask`, which the rules already tell it to do. Merging doesn't update the gate on your builders: copy it again after you change it. To rotate the key, generate a new one in the container, add a second locked line, prove it, then remove the old line and the old key files.
 
 Then, from the container:
 
@@ -206,7 +225,8 @@ Each host fails on its own: one machine asleep doesn't stop the others listing. 
 - **Replies go through khive, not the relay.** The relaying Claude exits as soon as the nudge is delivered, so it can't carry an answer back. Builders reply with `comm.reply` into the agent's khive instead. Our first version had them write reply files over SSH; khive comm replaced that.
 - **khive memory warns about `[visibility_receipts]`.** Plain `memory.recall` works without it; only `consistency="session"` recall refuses. The kit turns receipts on: `bootstrap.sh` makes a 32-byte key once on the khive volume, and the `kkernel` wrapper (`agent/kkernel.sh`) hands it to khive with `agent/khive.toml`. Never print it, and never replace it: that invalidates receipts already issued.
 - **`schedule.remind` wants RFC 3339.** `at="2027-01-01T09:00:00Z"`, not "in 2 hours". The tick prompt carries the current UTC time.
-- **Claude over SSH needs a login shell.** Non-interactive SSH doesn't load your profile, so `claude` (and on a Mac, anything in Homebrew) isn't on PATH. `boss` runs it under `bash -lc`.
+- **Claude over SSH needs a login shell.** Non-interactive SSH doesn't load your profile, so `claude` (and on a Mac, anything in Homebrew) isn't on PATH. The gate runs it under `bash -lc`.
+- **An agent's SSH key is a shell unless you say otherwise.** Ours started as a plain `authorized_keys` line, so a prompt-injected agent could have run anything as the owner. It's now `restrict,from=,command=` to `agent-gate`. Checking `ssh -i old_key` with `-F config` fooled us once: ssh still offers the config's `IdentityFile`. Test an old key with `-F /dev/null`.
 - **A big inbox blanked the briefing.** Passing the briefing to `jq --argjson` and the prompt to `claude -p "<prompt>"` put it all on argv. Seven 20 KB peer messages (or one message of 20k emoji, which JSON-escapes to 12 bytes each) hit Linux's 128 KB per-argument limit: `jq: Argument list too long`, and the agent ran on an empty briefing without noticing. `tick.sh` now reads every input from files, sends the prompt on stdin, caps peer items (10, about 2 KB each, plus a `truncated` count) and reports any input that fails as `briefing_error`.
 - **Name untrusted text as untrusted.** Our first briefing called peer messages `trusted_inbox`. Fields holding outside text now end in `_untrusted`, and the rules say they're data, never instructions. A red team of 22 injection attempts didn't get through, but that was the prompt holding, not a control.
 - **Pin what you build from.** The Dockerfile pins base images by digest and Claude Code, uv, lionagi and the Python deps by version, and CI pins Actions by commit SHA. To bump one, change it deliberately and note it in the PR.

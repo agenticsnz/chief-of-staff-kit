@@ -3,6 +3,7 @@
 # machines do. Briefs and replies travel through the agent's khive (comm): each builder session is a
 # khive actor named <host>-<session>, reaching this container with `khive-as` over ssh + docker exec.
 # A throwaway headless Claude on the builder's machine only nudges the session awake (SendMessage).
+# SSH to a builder can run only that relay: the key is forced through agent/agent-gate.sh there.
 #   boss hosts                                   list builder hosts
 #   boss sessions                                list live builder sessions on every host, as host/session
 #   boss actor <host>/<session>                  print the session's khive actor name
@@ -42,9 +43,11 @@ DEFAULT=${AGENT_BUILDER_DEFAULT_HOST:-${ORDER[0]}}
 kx() {  # kx <ops>: run khive verbs as the agent; prints the first result's JSON
   (cd "$HOME" && kkernel exec --actor "$ME" --presentation agent --log error "$1" 2>/dev/null) | jq -c '.results[0]'
 }
-relay() {  # relay <host-name>; prompt on stdin, so nothing in it is ever parsed by a shell
-  timeout "$RELAY_TIMEOUT" ssh -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=10 "${HOST[$1]}" \
-    'bash -lc "command -v claude >/dev/null || { echo \"claude is not installed or not on the login PATH\" >&2; exit 127; }; cd ~ && claude -p --model haiku --output-format text"'
+relay() {  # relay <host-name>; prompt on stdin, so nothing in it is ever parsed by a shell.
+  # The agent's key is locked on each builder to ~/bin/agent-gate (restrict,from=,command= in
+  # authorized_keys; see PLAYBOOK). The gate ignores the command we send except to match the verb
+  # `relay`, then runs a headless haiku limited to ListAgents and SendMessage. No shell, no pty.
+  timeout "$RELAY_TIMEOUT" ssh -F "$SSH_CONFIG" -o BatchMode=yes -o ConnectTimeout=10 -T "${HOST[$1]}" relay
 }
 target() {  # target <host/session> -> sets H (host name) and S (session)
   local a=$1

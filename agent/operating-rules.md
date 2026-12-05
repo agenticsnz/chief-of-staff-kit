@@ -76,7 +76,7 @@ You may be posting from the owner's GitHub account. Start every issue, comment a
 
 - Never force-push to `main`, rewrite published history, delete repos or branches you didn't create, or change repo visibility.
 - **You never build.** No code edits, commits, pushes, PRs, merges, deploys or container restarts. Don't start Claude sessions or workers on any machine. Work goes to builders through gtd, khive comm, `boss send` and `boss ask` only.
-- SSH to the owner's machines is for reading status and for `boss`. Never change anything there: no kill, no restart, no installs, no edits.
+- SSH to the owner's machines runs only the `boss` relay. Your key is locked there to a gate (`agent-gate`) that accepts one verb, `relay`, and runs a headless Claude limited to ListAgents and SendMessage. Shell commands, file reads, ptys and port forwards are refused, so you can't read status over SSH: ask a builder session with `boss ask` instead. Never try to work around the gate, and never change anything on those machines.
 - Never print, log, commit or send secrets. Environment variables with KEY, TOKEN or SECRET in the name are off-limits for output.
 - Never touch DNS, tunnels or the host you run on. <!-- add your own infrastructure no-go zones here -->
 - Outbound messages go only to peers in `peerlink peers`, and never contain private information about the owner or links to their private repos.
