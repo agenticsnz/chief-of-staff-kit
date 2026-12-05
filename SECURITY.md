@@ -52,7 +52,7 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
   - it must be able to read the queue
 
   Deploy automation, if used, gets a separate token that the agent never holds. See [docs/security/tokens.md](docs/security/tokens.md).
-- **SSH.** The agent's key is pinned in each builder's `authorized_keys` with `restrict,from="<agent host>",command="agent-gate"`. The gate allows one verb, a headless Claude relay. That relay is limited to listing sessions and sending them a message, with no other tools and no MCP servers. Shells, ptys, port forwarding and every other command are refused. Each call is logged; prompts are not.
+- **SSH.** The agent's key is pinned in each builder's `authorized_keys` with `restrict,from="<agent host>",command="agent-gate"`. The gate allows two verbs. One is a headless Claude relay, limited to listing sessions and sending them a message, with no other tools and no MCP servers. The other, `peek`, returns a live session's last few replies to its user, and only those: filtered (no tool calls or results, thinking, user messages or attachments), capped (1500 characters a block, 4 KB in all) and redacted (secret-shaped strings become `[redacted]`). The session name is validated strictly and never builds a path. Shells, ptys, port forwarding and every other command are refused. Each call is logged; prompts and peek output are not. The agent's rules treat peek output as untrusted data that never leaves the owner's channels.
 - **Key admin.** Peer keys are issued, revoked and added only from a terminal inside the `peerlink` container. The brain can read and send messages but never sees a key or token.
 
 ### The A2A endpoint (`peerlink`)

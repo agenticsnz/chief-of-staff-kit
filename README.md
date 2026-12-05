@@ -20,8 +20,8 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/loop.sh`, `agent/tick.sh` | The loop. A tick where nothing changed never wakes the model |
 | `agent/persona.md` | **Yours to write.** The name and the voice, with a worked example |
 | `agent/operating-rules.md` | Trust model, escalation, hard limits. Change carefully |
-| `agent/boss.sh` | `boss`: how the agent dispatches work to Claude Code sessions on your builder machines: brief over khive comm, nudge over SSH |
-| `agent/agent-gate.sh` | The forced command for the agent's SSH key on each builder: runs only the `boss` relay, refuses everything else, logs each call |
+| `agent/boss.sh` | `boss`: how the agent dispatches work to Claude Code sessions on your builder machines: brief over khive comm, nudge over SSH, and `boss peek` at their recent replies |
+| `agent/agent-gate.sh` | The forced command for the agent's SSH key on each builder: allows only the `boss` relay and `peek` (a session's recent replies, filtered and redacted), refuses everything else, logs each call |
 | `agent/khive-as.sh` | `khive-as`: builders reply and update tasks in the agent's khive, as their own actor |
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
