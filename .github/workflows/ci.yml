@@ -15,10 +15,11 @@ jobs:
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" deploy/compose.yaml
       - name: python syntax
         run: python3 -m py_compile agent/peerlink/*.py agent/webchat/*.py tests/*.py
-      - name: tick and notify tests
+      - name: tick, notify and gate tests
         run: |
           tests/tick_test.sh
           tests/notify_test.sh
+          tests/gate_test.sh
       - name: web chat tests
         run: |
           python3 -m venv /tmp/venv

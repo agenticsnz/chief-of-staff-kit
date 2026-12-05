@@ -21,12 +21,13 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/persona.md` | **Yours to write.** The name and the voice, with a worked example |
 | `agent/operating-rules.md` | Trust model, escalation, hard limits. Change carefully |
 | `agent/boss.sh` | `boss`: how the agent dispatches work to Claude Code sessions on your builder machines: brief over khive comm, nudge over SSH |
+| `agent/agent-gate.sh` | The forced command for the agent's SSH key on each builder: runs only the `boss` relay, refuses everything else, logs each call |
 | `agent/khive-as.sh` | `khive-as`: builders reply and update tasks in the agent's khive, as their own actor |
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
 | `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0) |
 | `deploy/` | Compose file and a one-time setup script |
-| `tests/` | Briefing, notify rate-limit and web chat guard tests, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
+| `tests/` | Briefing, notify rate-limit, SSH gate and web chat guard tests, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
 
 ## Quick start
 
