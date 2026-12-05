@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Test stub for curl: logs each push as one line instead of sending it.
+printf 'curl %s\n' "$(printf '%s ' "$@" | tr '\n' ' ')" >>"$STUB_DIR/pushes"

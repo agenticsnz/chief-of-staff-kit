@@ -60,16 +60,26 @@ def who(request: Request) -> str | None:
     return email if email in EMAILS else None
 
 
+def same_origin(request: Request) -> bool:
+    """Non-GET requests must prove they come from our own page: an Origin matching the host the request
+    was sent to, or (when a browser leaves Origin out) Sec-Fetch-Site: same-origin. Neither means refused."""
+    origin = request.headers.get("origin")
+    if origin is not None:
+        return origin == f"https://{request.headers.get('host', '')}"
+    return request.headers.get("sec-fetch-site") == "same-origin"
+
+
 def guard(handler):
     async def wrapped(request: Request):
         if request.url.path == "/healthz":
             return await handler(request)
         if not who(request):
             return JSONResponse({"error": "forbidden"}, 403)
-        if request.method == "POST" and request.headers.get("origin") not in (f"https://{request.headers.get('host', '')}", None):
+        if request.method not in ("GET", "HEAD") and not same_origin(request):
             return JSONResponse({"error": "bad origin"}, 403)
         resp = await handler(request)
-        resp.headers.update({"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'",
+        resp.headers.update({"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; "
+                                                        "frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
                              "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                              "Cache-Control": "no-store"})
         return resp
@@ -163,14 +173,20 @@ async def send(r: Request):
         body = await r.json()
     except ValueError:
         return JSONResponse({"error": "bad json"}, 400)
-    text = str(body.get("text", "")).strip()[:20000]
-    raw = body.get("images") or []
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "bad json"}, 400)
+    text, cid, raw = body.get("text", ""), body.get("id"), body.get("images") or []
+    if not isinstance(text, str) or not (cid is None or isinstance(cid, str)):
+        return JSONResponse({"error": "text and id must be strings"}, 400)
+    text = text.strip()[:20000]
     if not isinstance(raw, list) or len(raw) > IMG_COUNT:
         return JSONResponse({"error": f"at most {IMG_COUNT} images"}, 400)
     blobs = []
     for item in raw:
+        if not isinstance(item, str):
+            return JSONResponse({"error": "bad image"}, 400)
         try:
-            data = base64.b64decode(str(item), validate=True)
+            data = base64.b64decode(item, validate=True)
         except ValueError:
             return JSONResponse({"error": "bad image"}, 400)
         if len(data) > IMG_MAX:
@@ -191,7 +207,7 @@ async def send(r: Request):
         prompt += "\n\n" + "\n".join(f"[Image attached by {OWNER_NAME or 'the user'}, view it with the Read tool: {IMGS / n}]" for n in names)
     prompt = prompt.strip()
     text = text or "(image)"
-    cid = body.get("id") or secrets.token_hex(8)
+    cid = cid or secrets.token_hex(8)
     try:
         conv = load_conv(cid)
     except FileNotFoundError:

@@ -6,15 +6,24 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: shellcheck
-        run: shellcheck -S warning agent/*.sh
+        run: shellcheck -S warning agent/*.sh tests/*.sh tests/stubs/*
       - name: json + yaml parse
         run: |
           jq . agent/mcp.json >/dev/null
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" deploy/compose.yaml
       - name: python syntax
-        run: python3 -m py_compile agent/peerlink/*.py agent/webchat/*.py
+        run: python3 -m py_compile agent/peerlink/*.py agent/webchat/*.py tests/*.py
+      - name: tick and notify tests
+        run: |
+          tests/tick_test.sh
+          tests/notify_test.sh
+      - name: web chat tests
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q starlette==1.10.0 httpx==0.29.0 "pyjwt[crypto]==2.15.1" cryptography==51.0.1 uvicorn==0.55.0
+          /tmp/venv/bin/python tests/webchat_test.py
       - name: hadolint
-        uses: hadolint/hadolint-action@v3.1.0
+        uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
         with: { dockerfile: Dockerfile, failure-threshold: error }
