@@ -69,7 +69,7 @@ def guard(handler):
         if request.method == "POST" and request.headers.get("origin") not in (f"https://{request.headers.get('host', '')}", None):
             return JSONResponse({"error": "bad origin"}, 403)
         resp = await handler(request)
-        resp.headers.update({"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+        resp.headers.update({"Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'",
                              "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                              "Cache-Control": "no-store"})
         return resp
