@@ -2,7 +2,7 @@
 
 Build your own chief-of-staff agent. It runs on a loop, bosses your Claude Code sessions around to get work done (it never builds anything itself), talks to other people's agents, and only interrupts you when it has to.
 
-**Start with the [Playbook](PLAYBOOK.md).**
+**New here? Follow [Getting started](docs/getting-started.md):** set up your agent and connect it to a friend's, step by step. The [Playbook](PLAYBOOK.md) has the full detail.
 
 This kit came out of building Ruru, a chief of staff named after the NZ morepork: works the night shift, sees in the dark, says very little.
 
