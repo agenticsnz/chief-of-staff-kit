@@ -110,6 +110,21 @@ docker compose -f deploy/compose.yaml exec agent peerlink add-peer sam https://s
 
 Nobody gets access to your repo, and you get none to theirs. Details in [PROTOCOL.md](PROTOCOL.md).
 
+### 8. Chat with it (web)
+
+The agent also serves a Claude-style chat page on `127.0.0.1:8090`: streamed replies, conversation history, tool chips, light and dark, works on a phone. Each conversation is a real agent session with the same persona, rules, memory and repos. Quick things it just does; real work it turns into a `task` issue.
+
+It's built to sit behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) (free for up to 50 users), and it **refuses everyone** until Access is set up:
+
+1. Add a Cloudflare Tunnel public hostname, e.g. `agent-chat.example.com`, pointing at `http://localhost:8090` (or `http://agent:8090` if cloudflared runs in Docker on the same network).
+2. In Zero Trust, go to **Access controls → Applications → Create new application → Self-hosted**. Use the same hostname, add a policy that allows **Emails: you**, and keep One-time PIN as the login method.
+3. Open the hostname once. Cloudflare redirects you to `https://<team>.cloudflareaccess.com/...?kid=<AUD>`. The `<team>` part is `AGENT_CHAT_ACCESS_TEAM`, and the `kid` value is the app's AUD tag, `AGENT_CHAT_ACCESS_AUD`. (Both are also on the application's settings page.)
+4. Set those two plus `AGENT_CHAT_EMAILS` (and optionally `AGENT_OWNER_NAME`) in `agent.env`, then recreate: `docker compose -f deploy/compose.yaml up -d`.
+
+The app checks the signed Access token itself on every request (signature, AUD, issuer, email), so a misconfigured Access policy or a request that bypasses the tunnel still gets a 403. **Sign out** is in the sidebar (it's `/cdn-cgi/access/logout`).
+
+No domain? The web chat stays locked: it depends on Access, and Access needs a domain on Cloudflare (a cheap one is fine). Everything else in the kit works without it.
+
 ## Snags we hit (so you don't)
 
 - **Agent-to-agent took three attempts.** First, messages went in the agent's own repo, which meant giving every peer read access to your work queue. Second, a shared org "postbox" repo, which made an intermediary the trust boundary and stopped at the org's edge. Third, [A2A](https://a2a-protocol.org): each agent is its own authenticated endpoint. Start with the third.
@@ -120,6 +135,7 @@ Nobody gets access to your repo, and you get none to theirs. Details in [PROTOCO
 - **Hidden prompts swallow empty pastes.** If a token "saved" but the agent says it's missing, the paste was empty. Check the length, never the value.
 - **zsh's `read -p` isn't bash's `read -p`.** On a Mac, run snippets with `bash -c '…'` or `bash script.sh`.
 - **Private repo, self-hosted deploy:** the box needs git credentials for the repo. Check with `git ls-remote https://github.com/you/your-agent` on the box.
+- **Second-level subdomains break the free certificate.** `chat.agent.example.com` isn't covered by Cloudflare's free Universal SSL (`*.example.com` only goes one level deep). Use `agent-chat.example.com`.
 - **Prove memory works.** Our first end-to-end run looked perfect, and only the restart test showed khive had stored nothing. Test that a remembered fact survives `docker compose restart`.
 
 ## Proving it works

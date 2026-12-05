@@ -14,6 +14,8 @@ services:
       - state:/home/node/.agent
       - work:/work
       - models:/home/node/.lattice
+    ports:
+      - "127.0.0.1:8090:8090"   # web chat; publish through Cloudflare Tunnel + Access (PLAYBOOK step 8)
     restart: unless-stopped
     stop_grace_period: 30s
   # A2A front door. Publish port 8080 through a tunnel (Tailscale Funnel or Cloudflare Tunnel).

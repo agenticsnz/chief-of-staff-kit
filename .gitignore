@@ -1,2 +1,4 @@
 *.env
 !agent.env.example
+__pycache__/
+*.pyc

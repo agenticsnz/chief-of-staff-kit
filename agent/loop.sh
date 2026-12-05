@@ -11,6 +11,9 @@ until /opt/agent/bootstrap.sh; do
   for _ in $(seq 10); do date +%s > "$AGENT_STATE/heartbeat"; sleep 60; done
 done
 
+# Web chat on :8090 (refuses everyone until Cloudflare Access is configured), restarted if it dies.
+( cd /opt/agent/webchat && while true; do /home/node/.peerlink/bin/python server.py; echo "webchat exited; restarting in 10s"; sleep 10; done ) &
+
 fails=0
 while true; do
   date +%s > "$AGENT_STATE/heartbeat"
