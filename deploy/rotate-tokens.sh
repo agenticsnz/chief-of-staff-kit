@@ -56,7 +56,11 @@ if [ "$WHAT" != deploy ]; then
   echo "1) The agent's GH_TOKEN (fine-grained, see docs/security/tokens.md, part 1)"
   ask NEW_GH "   Paste the new GH_TOKEN: "
   echo "   Checking its reach (length ${#NEW_GH})..."
-  push=$(GH_TOKEN="$NEW_GH" gh api "repos/$HOME_REPO" -q .permissions.push 2>/dev/null) || die "the token can't read $HOME_REPO; nothing changed"
+  if ! push=$(GH_TOKEN="$NEW_GH" gh api "repos/$HOME_REPO" -q .permissions.push 2>"${TMPDIR:-/tmp}/rotate-tokens.err"); then
+    why=$(grep -o 'HTTP [0-9]*' "${TMPDIR:-/tmp}/rotate-tokens.err" | head -1); rm -f "${TMPDIR:-/tmp}/rotate-tokens.err"
+    die "the token can't read $HOME_REPO (${why:-no answer from gh}). Usually: it's the deploy token, Resource owner isn't the home repo's owner, or $HOME_REPO isn't in its Selected repositories. Nothing changed"
+  fi
+  rm -f "${TMPDIR:-/tmp}/rotate-tokens.err"
   # GitHub may report your account's role in .permissions, so the write probe below decides: creating a ref
   # with an all-zero sha is 403 without Contents write and 422 (bad object, nothing created) with it.
   probe=$(http_status "$NEW_GH" -X POST "repos/$HOME_REPO/git/refs" -f ref=refs/heads/rotate-tokens-probe \
