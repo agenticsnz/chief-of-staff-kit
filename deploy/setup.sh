@@ -14,8 +14,10 @@ ask_secret() { # name prompt
 
 echo "1) Claude token: run 'claude setup-token' anywhere Claude Code is installed (starts sk-ant-oat)."
 ask_secret CLAUDE "   Paste CLAUDE_CODE_OAUTH_TOKEN"
-echo "2) GitHub fine-grained token: https://github.com/settings/personal-access-tokens/new"
-echo "   Repository access: your repos. Contents, Issues, Pull requests, Actions, Workflows RW; Metadata R."
+echo "2) The agent's GitHub token: fine-grained, narrow. Click-by-click: docs/security/tokens.md, part 1."
+echo "   https://github.com/settings/personal-access-tokens/new . Only select repositories: the home repo"
+echo "   (+ private repos it tracks; never your ops/deploy repo). Issues RW; Pull requests, Contents, Actions,"
+echo "   Commit statuses, Metadata: Read. Nothing else. Never reuse it as a deploy token (tokens.md, part 2)."
 ask_secret GHT "   Paste GH_TOKEN"
 read -rp "3) Agent name (e.g. Ruru): " NAME
 read -rp "4) Home repo for its issues (owner/repo): " REPO
@@ -42,9 +44,12 @@ for l in task:0e8a16 inbox:1d76db escalation:b60205 in-progress:fbca04 blocked:d
   GH_TOKEN="$GHT" gh label create "${l%%:*}" -c "${l##*:}" -R "$REPO" >/dev/null 2>&1 || true
 done
 echo "Labels ensured on $REPO"
+unset GHT CLAUDE
 
 docker compose -f deploy/compose.yaml up -d --build --force-recreate
 echo
 echo "Phone pushes: install the ntfy app and subscribe to topic:  $TOPIC   (treat it like a password)"
 echo "Watch it wake up: docker compose -f deploy/compose.yaml logs -f"
+echo "Auto-deploying from Actions? Give that its own token: AGENT_DEPLOY_REPO=owner/ops bash deploy/rotate-tokens.sh deploy"
+echo "Rotate GH_TOKEN later with: bash deploy/rotate-tokens.sh gh"
 echo "Let a peer in:    docker compose -f deploy/compose.yaml exec peerlink peerlink issue-key <their-name>"
