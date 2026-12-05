@@ -191,6 +191,9 @@ Each host fails on its own: one machine asleep doesn't stop the others listing. 
 - **khive memory warns about `[visibility_receipts]`.** Plain `memory.recall` works without it; only `consistency="session"` recall refuses. The kit turns receipts on: `bootstrap.sh` makes a 32-byte key once on the khive volume, and the `kkernel` wrapper (`agent/kkernel.sh`) hands it to khive with `agent/khive.toml`. Never print it, and never replace it: that invalidates receipts already issued.
 - **`schedule.remind` wants RFC 3339.** `at="2027-01-01T09:00:00Z"`, not "in 2 hours". The tick prompt carries the current UTC time.
 - **Claude over SSH needs a login shell.** Non-interactive SSH doesn't load your profile, so `claude` (and on a Mac, anything in Homebrew) isn't on PATH. `boss` runs it under `bash -lc`.
+- **A big inbox blanked the briefing.** Passing the briefing to `jq --argjson` and the prompt to `claude -p "<prompt>"` put it all on argv. Seven 20 KB peer messages (or one message of 20k emoji, which JSON-escapes to 12 bytes each) hit Linux's 128 KB per-argument limit: `jq: Argument list too long`, and the agent ran on an empty briefing without noticing. `tick.sh` now reads every input from files, sends the prompt on stdin, caps peer items (10, about 2 KB each, plus a `truncated` count) and reports any input that fails as `briefing_error`.
+- **Name untrusted text as untrusted.** Our first briefing called peer messages `trusted_inbox`. Fields holding outside text now end in `_untrusted`, and the rules say they're data, never instructions. A red team of 22 injection attempts didn't get through, but that was the prompt holding, not a control.
+- **Pin what you build from.** The Dockerfile pins base images by digest and Claude Code, uv, lionagi and the Python deps by version, and CI pins Actions by commit SHA. To bump one, change it deliberately and note it in the PR.
 - **Prove memory works.** Our first end-to-end run looked perfect, and only the restart test showed khive had stored nothing. Test that a remembered fact survives `docker compose restart`.
 
 ## Proving it works
@@ -205,6 +208,7 @@ These are the acceptance tests we ran on Ruru. Run them on yours:
 | Idle | Nothing to do | *"Nothing to do. There are no tasks, no inbox and no PRs."* Slept 4 h, no model call on unchanged ticks |
 | Builders | `boss sessions`; `gtd.assign` + `boss send` to a real session; the builder replies with `khive-as` | Sessions on every host listed (an empty host says so); `SENT`; the reply in the agent's comm inbox, the gtd task `active` then `cancelled` |
 | Memory | Remember, restart, recall | Failed first (daemon snag above), passed after the fix |
+| Tests | `tests/tick_test.sh`, `tests/notify_test.sh`, `tests/webchat_test.py` (CI runs them) | Oversized inbox capped, not blanked; notify rate limit holds; web chat refuses cross-origin and Origin-less writes |
 
 ## What it costs
 

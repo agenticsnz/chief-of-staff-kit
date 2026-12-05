@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Test stub for peerlink: inbox comes from $STUB_DIR/inbox.json; STUB_FAIL=inbox makes it fail.
+echo "peerlink $*" >>"$STUB_DIR/calls"
+case "$1" in
+  inbox) [ "${STUB_FAIL:-}" = inbox ] && { echo "inbox exploded" >&2; exit 1; }; cat "$STUB_DIR/inbox.json" ;;
+  check) echo '[]' ;;
+  peers) echo '{"kea":{"url":"https://kea.example"}}' ;;
+esac

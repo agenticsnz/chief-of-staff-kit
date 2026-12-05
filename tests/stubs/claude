@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Test stub for claude: records argv sizes and stdin, prints a tick log.
+for a in "$@"; do printf '%s\n' "${#a}"; done >"$STUB_DIR/claude.argsizes"
+printf '%s\n' "$@" >"$STUB_DIR/claude.args"
+cat >"$STUB_DIR/claude.stdin"
+echo "tick log: did nothing, beautifully"

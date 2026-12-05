@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Test stub for kkernel: empty comm inbox and gtd.
+case "$*" in *pending-events*) exit 0 ;; esac
+echo '{"results":[{"result":{"messages":[]}},{"result":{"tasks":[]}}]}'

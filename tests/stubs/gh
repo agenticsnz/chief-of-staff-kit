@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Test stub for gh: logs its args, answers the calls tick.sh makes.
+echo "gh $*" >>"$STUB_DIR/calls"
+case "$*" in
+  "issue list"*"-l task"*) echo '[{"number":1,"title":"a task","labels":[{"name":"task"}],"author":{"login":"owner"},"updatedAt":"2026-12-05T00:00:00Z"},{"number":2,"title":"stranger","labels":[],"author":{"login":"stranger"},"updatedAt":"2026-12-05T00:00:00Z"}]' ;;
+  "issue list"*) echo '[]' ;;
+  "search prs"*) echo '[]' ;;
+  *) echo "gh stub: unexpected $*" >&2; exit 1 ;;
+esac

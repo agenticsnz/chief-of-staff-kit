@@ -26,6 +26,7 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
 | `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0) |
 | `deploy/` | Compose file and a one-time setup script |
+| `tests/` | Briefing, notify rate-limit and web chat guard tests, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
 
 ## Quick start
 
