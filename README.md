@@ -25,10 +25,10 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/khive-as.sh` | `khive-as`: builders reply and update tasks in the agent's khive, as their own actor |
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
-| `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0) |
+| `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0). It runs in its own read-only container with size and rate limits. Peer keys and tokens live only there, and key admin runs only there |
 | `deploy/` | Compose file, a one-time setup script, and `rotate-tokens.sh` to swap GitHub tokens safely |
 | `docs/security/tokens.md` | Click-by-click design for the agent's narrow GitHub token and a separate deploy token |
-| `tests/` | Briefing, notify rate-limit, SSH gate and web chat guard tests, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
+| `tests/` | Tests for the briefing, the notify rate limit, the SSH gate, the web chat guards, rotate-tokens, and the peerlink limits and state split, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
 
 ## Quick start
 
@@ -36,7 +36,9 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 gh repo create my-agent --private --template agenticsnz/chief-of-staff-kit --clone
 cd my-agent
 $EDITOR agent/persona.md          # name it, give it a voice
-bash deploy/setup.sh              # tokens, labels, starts the container
+# make a narrow GitHub token first: docs/security/tokens.md
+docker compose -f deploy/compose.yaml build
+bash deploy/setup.sh              # in bash: secrets, labels, starts the containers
 ```
 
 Then open an issue labelled `task` in your repo and watch it go.
