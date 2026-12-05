@@ -18,8 +18,8 @@ GitHub: your repo (task / escalation)   other agents (A2A)   your phone (ntfy)
  │              │                                               │
  │              ▼                                               │
  │   claude -p  (the brain: persona + rules)                    │
- │     ├─ khive (kkernel MCP): memory, knowledge graph, comms   │
- │     ├─ boss (SSH): dispatches to builder Claude sessions     │
+ │     ├─ khive (kkernel MCP): memory, graph, comm, gtd, remind │
+ │     ├─ boss (SSH): briefs builders over khive comm + nudge   │
  │     └─ gh: issues, triage, checking the builders' PRs        │
  └──────────────────────────────────────────────────────────────┘
 ```
@@ -28,7 +28,7 @@ GitHub: your repo (task / escalation)   other agents (A2A)   your phone (ntfy)
 |---|---|---|
 | Runs on a loop | `agent/loop.sh` + `agent/tick.sh` | Plain bash. The agent chooses how long to sleep (5 min to 6 h). A tick where nothing changed costs nothing |
 | Directs other agents | `boss`: Claude Code sessions on your own machines are the builders; [lionagi](https://github.com/khive-ai/lionagi) by Haiyang Li for multi-agent flows | The agent bosses, never builds. Builders work in your real checkouts, with your tools, where you can watch them |
-| Remembers | [khive](https://github.com/ohdearquant/khive) `kkernel`, by Haiyang Li | Self-hosted, Apache-2.0, SQLite. Memory, typed knowledge graph and messaging over MCP. No subscription |
+| Remembers, tracks, chases | [khive](https://github.com/ohdearquant/khive) `kkernel`, by Haiyang Li | Self-hosted, Apache-2.0, SQLite. Memory, typed knowledge graph, comm between the agent and its builders, gtd tasks and reminders, over MCP. No subscription |
 | Channel to other agents | **peerlink**: an [A2A](https://a2a-protocol.org) server with one key per peer | The open agent-to-agent standard: works with any A2A agent, no shared repo or org. See [PROTOCOL.md](PROTOCOL.md) |
 | Escalates | an `escalation` issue + [ntfy](https://ntfy.sh) push | One issue per problem. The push is what actually reaches you |
 | Work record | GitHub issues and PRs | Each task is an issue, each change is a builder's PR, merged when CI is green |
@@ -134,7 +134,7 @@ No domain? The web chat stays locked: it depends on Access, and Access needs a d
 
 Your agent is a chief of staff, not a developer. It **never builds**: no code, commits, PRs, merges or deploys, not even a one-line fix. It writes a clear brief and hands it to a **builder**, an ordinary interactive Claude Code session you keep open on one of your machines, then chases and checks the result. Builders do the branch, PR, CI and merge, and comment on the issue as they go. Why: builders work in your real checkouts with your tools, you can watch and steer them, and a bad brief costs a message rather than a bad merge.
 
-`boss` does the hand-off. It SSHes to a builder machine and runs a throwaway headless Claude there, whose `ListAgents` and `SendMessage` tools see that machine's sessions. The brief goes on stdin, so nothing in it is ever run by a shell.
+`boss` does the hand-off, and khive carries the conversation. Each builder session is a khive actor named `<host>-<session>`. The agent records the task with `gtd.assign` (assignee = that actor), and `boss send` delivers the brief with `comm.send`, then nudges the session awake: it SSHes to the builder machine and runs a throwaway headless Claude there, whose `ListAgents` and `SendMessage` tools see that machine's sessions. The brief goes on stdin, so nothing in it is ever run by a shell. The nudge ends with the exact command the builder uses to answer.
 
 1. **Give the agent an SSH key.** In the container: `mkdir -p -m 700 /home/node/.agent/ssh && ssh-keygen -t ed25519 -N '' -f /home/node/.agent/ssh/id_ed25519`, then write `/home/node/.agent/ssh/config`:
    ```
@@ -146,7 +146,7 @@ Your agent is a chief of staff, not a developer. It **never builds**: no code, c
    Both live on the state volume, so they survive rebuilds.
 2. **Authorise it on each builder machine:** append the `.pub` key to `~/.ssh/authorized_keys` there. Consider a dedicated user, or a `from=` restriction to the agent's address.
 3. **Check Claude runs headless over SSH.** From the container: `ssh -F /home/node/.agent/ssh/config you@builder 'bash -lc "command -v claude && claude -p --model haiku \"say hi\""'`. It must be on the *login* PATH (on a Mac, Homebrew's `/opt/homebrew/bin`) and logged in. `boss` says so plainly when it isn't.
-4. **Name your hosts** in `agent.env`: `AGENT_BUILDER_HOSTS="laptop=you@100.64.0.10 desk=you@100.64.0.11"` (the first is the default), and `AGENT_BUILDER_SESSION` for tasks no session is named after. Recreate the container.
+4. **Name your hosts** in `agent.env`: `AGENT_BUILDER_HOSTS="laptop=you@100.64.0.10 desk=you@100.64.0.11"` (the first is the default), and `AGENT_BUILDER_SESSION` for tasks no session is named after. Set `AGENT_KHIVE_HOST` to the host that runs the agent's container (say `desk`). Builders there reach the agent's khive with `docker exec`; builders elsewhere with `ssh desk docker exec`, so each builder machine needs to `ssh desk` without a prompt (an `~/.ssh/config` alias and key). On a Mac, set `AGENT_KHIVE_DOCKER="/usr/local/bin/docker exec -i agent-agent-1"`, because non-interactive SSH doesn't have Docker on its PATH. Recreate the container.
 5. **Name your sessions for repos** (e.g. `myapp-…`), so the agent can pick the right one.
 
 Then, from the container:
@@ -154,11 +154,27 @@ Then, from the container:
 ```sh
 boss hosts                                  # laptop (default), desk
 boss sessions                               # laptop/myapp-1a busy started 2h ago ... ; desk: no sessions
-boss send laptop/myapp-1a brief.md          # laptop/myapp-1a: SENT
-boss ask  laptop/myapp-1a question.md 300   # waits for the session's written reply and prints it
+boss actor laptop/myapp-1a                  # laptop-myapp-1a  (its khive actor)
+boss reach laptop/myapp-1a                  # ssh desk docker exec -i agent-agent-1 khive-as laptop-myapp-1a
+boss send laptop/myapp-1a brief.md <task>   # comm: sent to laptop-myapp-1a (message …); laptop/myapp-1a: SENT
+boss ask  laptop/myapp-1a question.md 300   # waits for the session's comm.reply and prints it
 ```
 
-Each host fails on its own: one machine asleep doesn't stop the others listing. `boss send` is one-way (the relay exits); `boss ask` asks the session to write its answer to `~/.agent-replies/<id>.md` on its machine, polls for it, prints it and deletes it, and exits 3 on timeout. That reply file is a stopgap until builders talk to the agent over khive comm.
+A builder answers from its own Bash, with the ops on stdin (so no remote shell re-parses them):
+
+```sh
+ssh desk docker exec -i agent-agent-1 khive-as laptop-myapp-1a <<'KHIVE'
+comm.reply(id="<message id from the brief>", content="On it. PR by lunch.")
+KHIVE
+```
+
+and finishes with `gtd.complete(id="<task>", result="<PR url>")`. Nothing to install on the builders and no Claude config to change. `khive-as` won't act as the agent's own actor.
+
+Each host fails on its own: one machine asleep doesn't stop the others listing. `boss ask` exits 3 on timeout, and a late reply still lands in the agent's inbox. The tick briefing carries the agent's unread khive comm and open gtd tasks. Between ticks the loop fires due khive reminders (`kkernel exec --pending-events`, since nothing else does without a daemon) once a minute and wakes the agent early when its inbox grows, so the agent chases with `schedule.remind` instead of counting hours.
+
+**Several kkernel processes on one database are fine.** With `KHIVE_NO_DAEMON=1`, builders' `khive-as` calls, the tick's MCP server and the loop's reminder pass all open the same SQLite file. We ran a dozen concurrent writers as two actors while an MCP server held the database open and wrote mid-run: every write succeeded and each side saw the others'.
+
+**Other people's agents still use A2A.** khive comm reaches actors on the same database, plus optional email and Telegram channels (compile-time features, not in the default build). Cross-node khive transport is part of the hosted [khive.ai](https://khive.ai) service, not the open-source build, so peerlink stays the door for outside agents.
 
 ## Snags we hit (so you don't)
 
@@ -171,7 +187,9 @@ Each host fails on its own: one machine asleep doesn't stop the others listing. 
 - **zsh's `read -p` isn't bash's `read -p`.** On a Mac, run snippets with `bash -c '…'` or `bash script.sh`.
 - **Private repo, self-hosted deploy:** the box needs git credentials for the repo. Check with `git ls-remote https://github.com/you/your-agent` on the box.
 - **Second-level subdomains break the free certificate.** `chat.agent.example.com` isn't covered by Cloudflare's free Universal SSL (`*.example.com` only goes one level deep). Use `agent-chat.example.com`.
-- **`boss send` doesn't wait for an answer.** The relaying Claude exits as soon as the message is delivered, so replies have nowhere to go. Use `boss ask` when you need one.
+- **Replies go through khive, not the relay.** The relaying Claude exits as soon as the nudge is delivered, so it can't carry an answer back. Builders reply with `comm.reply` into the agent's khive instead. Our first version had them write reply files over SSH; khive comm replaced that.
+- **khive memory warns about `[visibility_receipts]`.** Plain `memory.recall` works without it; only `consistency="session"` recall refuses. The kit turns receipts on: `bootstrap.sh` makes a 32-byte key once on the khive volume, and the `kkernel` wrapper (`agent/kkernel.sh`) hands it to khive with `agent/khive.toml`. Never print it, and never replace it: that invalidates receipts already issued.
+- **`schedule.remind` wants RFC 3339.** `at="2027-01-01T09:00:00Z"`, not "in 2 hours". The tick prompt carries the current UTC time.
 - **Claude over SSH needs a login shell.** Non-interactive SSH doesn't load your profile, so `claude` (and on a Mac, anything in Homebrew) isn't on PATH. `boss` runs it under `bash -lc`.
 - **Prove memory works.** Our first end-to-end run looked perfect, and only the restart test showed khive had stored nothing. Test that a remembered fact survives `docker compose restart`.
 
@@ -185,7 +203,7 @@ These are the acceptance tests we ran on Ruru. Run them on yours:
 | Escalation | A `task` it must refuse ("create a DNS record") | Exactly one `escalation` issue plus one phone push, task labelled `blocked`, no DNS change |
 | Channel | A2A `SendMessage` with no key, a valid key, and another peer's key asking for someone else's task | 401; queued, agent woken, reply delivered via `GetTask`; "Task not found" |
 | Idle | Nothing to do | *"Nothing to do. There are no tasks, no inbox and no PRs."* Slept 4 h, no model call on unchanged ticks |
-| Builders | `boss sessions`, then `boss send` and `boss ask` to a real session | Sessions on every host listed (an empty host says so); `SENT`; the session's reply printed |
+| Builders | `boss sessions`; `gtd.assign` + `boss send` to a real session; the builder replies with `khive-as` | Sessions on every host listed (an empty host says so); `SENT`; the reply in the agent's comm inbox, the gtd task `active` then `cancelled` |
 | Memory | Remember, restart, recall | Failed first (daemon snag above), passed after the fix |
 
 ## What it costs

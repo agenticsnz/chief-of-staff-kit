@@ -14,6 +14,15 @@ done
 # Web chat on :8090 (refuses everyone until Cloudflare Access is configured), restarted if it dies.
 ( cd /opt/agent/webchat && while true; do /home/node/.peerlink/bin/python server.py; echo "webchat exited; restarting in 10s"; sleep 10; done ) &
 
+# Between ticks, once a minute: fire due khive reminders/schedules, and wake early if the agent's unread
+# comm grew (a builder replied, or a reminder came due).
+unread() { (cd ~ && kkernel exec --actor "${AGENT_KHIVE_ACTOR:-agent}" --presentation agent --log error 'comm.unread()' 2>/dev/null) | jq -r '.results[0].result.count // empty' 2>/dev/null; }
+pulse() {  # 0 = wake now
+  (cd ~ && kkernel exec --pending-events >/dev/null 2>&1)
+  local n; n=$(unread)
+  [ -n "$n" ] && [ -n "$base" ] && [ "$n" -gt "$base" ]
+}
+
 fails=0
 while true; do
   date +%s > "$AGENT_STATE/heartbeat"
@@ -29,10 +38,12 @@ while true; do
   [ "$fails" -eq 3 ] && /opt/agent/notify.sh "$AGENT_NAME: 3 ticks failed in a row. Check docker logs."
   echo "[$(date -u +%FT%TZ)] sleeping ${s}s"
   # sleep in slices so the heartbeat stays fresh for the healthcheck
+  base=$(unread)
   end=$(( $(date +%s) + s ))
   while [ "$(date +%s)" -lt "$end" ]; do
     date +%s > "$AGENT_STATE/heartbeat"
     [ -f "$AGENT_STATE/wake" ] && { rm -f "$AGENT_STATE/wake"; break; }
     sleep 60
+    pulse && { echo "[$(date -u +%FT%TZ)] new khive comm; waking early"; break; }
   done
 done

@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
-COPY --from=kkernel /out/bin/kkernel /usr/local/bin/kkernel
+COPY --from=kkernel /out/bin/kkernel /usr/local/lib/khive/kkernel
 # khive by Haiyang Li (github.com/ohdearquant/khive), Apache-2.0: licence travels with the binary
 COPY --from=kkernel /out/LICENSE /usr/share/doc/khive/LICENSE
 
@@ -32,7 +32,9 @@ COPY --chown=node:node agent/ /opt/agent/
 USER root
 RUN printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/peerlink/cli.py "$@"\n' > /usr/local/bin/peerlink \
  && chmod 755 /usr/local/bin/peerlink \
- && ln -s /opt/agent/boss.sh /usr/local/bin/boss
+ && ln -s /opt/agent/boss.sh /usr/local/bin/boss \
+ && ln -s /opt/agent/khive-as.sh /usr/local/bin/khive-as \
+ && ln -s /opt/agent/kkernel.sh /usr/local/bin/kkernel
 USER node
 WORKDIR /work
 

@@ -1,0 +1,14 @@
+# khive config for the agent, selected by kkernel.sh only when the receipt key exists.
+# Names only: the key itself lives in /home/node/.khive/receipt.key (khive volume, mode 600).
+# See docs/credentials.md in ohdearquant/khive. Never reuse a key id for different key material.
+[[credentials]]
+name = "receipt-current"
+kind = "signing_key"
+provider = "env"
+env_var = "KHIVE_RECEIPT_KEY"
+
+[visibility_receipts]
+[[visibility_receipts.keys]]
+id = "agent-1"
+credential = "receipt-current"
+encrypt = true
