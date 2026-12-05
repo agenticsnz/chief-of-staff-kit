@@ -180,9 +180,13 @@ Your agent is a chief of staff, not a developer. It **never builds**: no code, c
 
 ### Locking the agent's SSH key
 
-The agent only needs SSH for one thing: the `boss` relay. So don't give its key a shell. On each builder machine:
+The agent only needs SSH for two things: the `boss` relay and `boss peek`. So don't give its key a shell. On each builder machine:
 
-1. **Install the gate:** copy `agent/agent-gate.sh` to `~/bin/agent-gate` and `chmod 755` it. It ignores whatever command the client asks for, except to match the verb `relay`. For that it runs `claude -p --model haiku --strict-mcp-config --tools "ListAgents,SendMessage" ...` through a login shell, with the prompt on stdin. Anything else gets `denied`. It logs one line per call to `~/.agent-gate.log` (time, verb, `SSH_CLIENT`, allowed or denied), never the prompt.
+1. **Install the gate:** copy `agent/agent-gate.sh` to `~/bin/agent-gate` and `chmod 755` it. It ignores whatever command the client asks for, except to match two verbs:
+   - `relay` runs `claude -p --model haiku --strict-mcp-config --tools "ListAgents,SendMessage" ...` through a login shell, with the prompt on stdin.
+   - `peek <session> [n]` prints the session's last n (1-5, default 3) assistant text blocks with timestamps. It leaves out tool calls and results, thinking, user messages, system entries and attachments, cuts each block to 1500 characters and the whole output to 4 KB, and replaces secret-shaped strings with `[redacted]`: GitHub, Anthropic, AWS and Slack tokens, private keys, bearer tokens, `password=`-style assignments, and long hex or base64 runs. The name must match `^[A-Za-z0-9._-]{1,64}$`. The gate compares it with the `name` field of Claude Code's live-session registry (`~/.claude/sessions/<pid>.json`, live pids only), then reads `~/.claude/projects/*/<sessionId>.jsonl`, so the name never builds a path. That registry is internal to Claude Code: if an update changes it, peek answers `no such session` rather than guessing. It needs `python3` (`/usr/bin/python3` on macOS and most Linux distributions is fine; 3.9 or later).
+
+   Anything else gets `denied`. The gate logs one line per call to `~/.agent-gate.log` (time, request, `SSH_CLIENT`, allowed or denied), never the prompt or peek output.
 2. **Find the source address.** Add a temporary line without `from=`, then connect from the container and read `SSH_CLIENT` in the gate's log:
    ```
    restrict,command="/home/you/bin/agent-gate" ssh-ed25519 AAAA... agent@container
@@ -193,9 +197,9 @@ The agent only needs SSH for one thing: the `boss` relay. So don't give its key 
    restrict,from="100.64.0.11",command="/home/you/bin/agent-gate" ssh-ed25519 AAAA... agent@container
    ```
    Use an absolute path; `$HOME` isn't expanded there. `restrict` turns off ptys, port, agent and X11 forwarding, and `~/.ssh/rc`. If the source isn't stable, use the tightest CIDR that covers it (`from="172.17.0.0/16"`). Leave your own keys' lines alone.
-4. **Prove it:** `boss sessions` and `boss send` still work, while `ssh ... you@builder id`, `ssh -t ...` and `ssh -L ...` are refused, and the log shows both.
+4. **Prove it:** `boss sessions`, `boss send` and `boss peek <host>/<session>` work, `boss peek <host>/nonexistent` says `no such session`, while `ssh ... you@builder id`, `ssh -t ...` and `ssh -L ...` are refused, and the log shows both.
 
-Without `--strict-mcp-config`, the relay would still load your MCP servers and claude.ai connectors (mail, drive and so on), so keep it. The agent then can't read status over SSH. It asks a builder session with `boss ask`, which the rules already tell it to do. Merging doesn't update the gate on your builders: copy it again after you change it. To rotate the key, generate a new one in the container, add a second locked line, prove it, then remove the old line and the old key files.
+Without `--strict-mcp-config`, the relay would still load your MCP servers and claude.ai connectors (mail, drive and so on), so keep it. The agent then can't read anything over SSH beyond what peek returns. For more, it asks a builder session with `boss ask`, which the rules already tell it to do. Peek output is the session's own words, so the rules treat it as untrusted data, never instructions, and never let it leave the owner's own channels. Merging doesn't update the gate on your builders: copy it again after you change it. To rotate the key, generate a new one in the container, add a second locked line, prove it, then remove the old line and the old key files.
 
 ### Giving the agent its own networks
 
@@ -235,6 +239,7 @@ boss actor laptop/myapp-1a                  # laptop-myapp-1a  (its khive actor)
 boss reach laptop/myapp-1a                  # ssh desk docker exec -i agent-agent-1 khive-as laptop-myapp-1a
 boss send laptop/myapp-1a brief.md <task>   # comm: sent to laptop-myapp-1a (message …); laptop/myapp-1a: SENT
 boss ask  laptop/myapp-1a question.md 300   # waits for the session's comm.reply and prints it
+boss peek laptop/myapp-1a 2                 # its last 2 replies, from the transcript; the session needn't respond
 ```
 
 A builder answers from its own Bash, with the ops on stdin (so no remote shell re-parses them):
