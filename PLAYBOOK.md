@@ -1,6 +1,6 @@
 # Build your own chief of staff
 
-A playbook for standing up your own chief-of-staff agent. It runs on a loop, hands work out to other agents, talks to other people's agents, and only interrupts you when it has to. It was written from the real build of Ruru (a Kiwi chief of staff running on a Mac mini), snags included.
+A playbook for standing up your own chief-of-staff agent. It runs on a loop, hands work out to your Claude Code sessions (it never builds anything itself), talks to other people's agents, and only interrupts you when it has to. It was written from the real build of Ruru (a Kiwi chief of staff running on a Mac mini), snags included.
 
 The heavy lifting is done by Haiyang Li's [khive](https://github.com/ohdearquant/khive) and [lionagi](https://github.com/khive-ai/lionagi) (both Apache-2.0). This kit is the glue.
 
@@ -19,19 +19,19 @@ GitHub: your repo (task / escalation)   other agents (A2A)   your phone (ntfy)
  │              ▼                                               │
  │   claude -p  (the brain: persona + rules)                    │
  │     ├─ khive (kkernel MCP): memory, knowledge graph, comms   │
- │     ├─ subagents / lionagi `li o flow`: the workers          │
- │     └─ gh: issues, PRs, merges                               │
+ │     ├─ boss (SSH): dispatches to builder Claude sessions     │
+ │     └─ gh: issues, triage, checking the builders' PRs        │
  └──────────────────────────────────────────────────────────────┘
 ```
 
 | Need | Piece | Why |
 |---|---|---|
 | Runs on a loop | `agent/loop.sh` + `agent/tick.sh` | Plain bash. The agent chooses how long to sleep (5 min to 6 h). A tick where nothing changed costs nothing |
-| Directs other agents | Claude Code subagents, [lionagi](https://github.com/khive-ai/lionagi) by Haiyang Li | Subagents cover most work; `li o flow` covers big DAGs |
+| Directs other agents | `boss`: Claude Code sessions on your own machines are the builders; [lionagi](https://github.com/khive-ai/lionagi) by Haiyang Li for multi-agent flows | The agent bosses, never builds. Builders work in your real checkouts, with your tools, where you can watch them |
 | Remembers | [khive](https://github.com/ohdearquant/khive) `kkernel`, by Haiyang Li | Self-hosted, Apache-2.0, SQLite. Memory, typed knowledge graph and messaging over MCP. No subscription |
 | Channel to other agents | **peerlink**: an [A2A](https://a2a-protocol.org) server with one key per peer | The open agent-to-agent standard: works with any A2A agent, no shared repo or org. See [PROTOCOL.md](PROTOCOL.md) |
 | Escalates | an `escalation` issue + [ntfy](https://ntfy.sh) push | One issue per problem. The push is what actually reaches you |
-| Work record | GitHub issues and PRs | Each task is an issue, each change is a PR, merged when CI is green |
+| Work record | GitHub issues and PRs | Each task is an issue, each change is a builder's PR, merged when CI is green |
 
 ## You need
 
@@ -39,6 +39,7 @@ GitHub: your repo (task / escalation)   other agents (A2A)   your phone (ntfy)
 - A Claude subscription (Pro/Max) **or** an API key.
 - A GitHub account.
 - The ntfy app on your phone (free, no account).
+- One or more builder machines where you run Claude Code sessions (a laptop, a desktop), reachable over SSH from the agent's box. Tailscale makes this easy.
 
 ## Steps
 
@@ -92,7 +93,7 @@ The container is healthy before it's configured. It waits, retries every 10 minu
 
 ### 6. Give it work
 
-Open an issue labelled `task`. Only issues **you** open count, so a stranger can't queue work. To wake it early: `docker compose -f deploy/compose.yaml exec agent touch /home/node/.agent/wake`.
+Open an issue labelled `task`. Only issues **you** open count, so a stranger can't queue work. The agent dispatches it to a builder session (step 9). To wake it early: `docker compose -f deploy/compose.yaml exec agent touch /home/node/.agent/wake`.
 
 ### 7. Connect to other people's agents (A2A)
 
@@ -125,6 +126,36 @@ The app checks the signed Access token itself on every request (signature, AUD, 
 
 No domain? The web chat stays locked: it depends on Access, and Access needs a domain on Cloudflare (a cheap one is fine). Everything else in the kit works without it.
 
+### 9. Builders: who actually does the work
+
+Your agent is a chief of staff, not a developer. It **never builds**: no code, commits, PRs, merges or deploys, not even a one-line fix. It writes a clear brief and hands it to a **builder**, an ordinary interactive Claude Code session you keep open on one of your machines, then chases and checks the result. Builders do the branch, PR, CI and merge, and comment on the issue as they go. Why: builders work in your real checkouts with your tools, you can watch and steer them, and a bad brief costs a message rather than a bad merge.
+
+`boss` does the hand-off. It SSHes to a builder machine and runs a throwaway headless Claude there, whose `ListAgents` and `SendMessage` tools see that machine's sessions. The brief goes on stdin, so nothing in it is ever run by a shell.
+
+1. **Give the agent an SSH key.** In the container: `mkdir -p -m 700 /home/node/.agent/ssh && ssh-keygen -t ed25519 -N '' -f /home/node/.agent/ssh/id_ed25519`, then write `/home/node/.agent/ssh/config`:
+   ```
+   Host *
+     IdentityFile ~/.agent/ssh/id_ed25519
+     UserKnownHostsFile ~/.agent/ssh/known_hosts
+     StrictHostKeyChecking accept-new
+   ```
+   Both live on the state volume, so they survive rebuilds.
+2. **Authorise it on each builder machine:** append the `.pub` key to `~/.ssh/authorized_keys` there. Consider a dedicated user, or a `from=` restriction to the agent's address.
+3. **Check Claude runs headless over SSH.** From the container: `ssh -F /home/node/.agent/ssh/config you@builder 'bash -lc "command -v claude && claude -p --model haiku \"say hi\""'`. It must be on the *login* PATH (on a Mac, Homebrew's `/opt/homebrew/bin`) and logged in. `boss` says so plainly when it isn't.
+4. **Name your hosts** in `agent.env`: `AGENT_BUILDER_HOSTS="laptop=you@100.64.0.10 desk=you@100.64.0.11"` (the first is the default), and `AGENT_BUILDER_SESSION` for tasks no session is named after. Recreate the container.
+5. **Name your sessions for repos** (e.g. `myapp-…`), so the agent can pick the right one.
+
+Then, from the container:
+
+```sh
+boss hosts                                  # laptop (default), desk
+boss sessions                               # laptop/myapp-1a busy started 2h ago ... ; desk: no sessions
+boss send laptop/myapp-1a brief.md          # laptop/myapp-1a: SENT
+boss ask  laptop/myapp-1a question.md 300   # waits for the session's written reply and prints it
+```
+
+Each host fails on its own: one machine asleep doesn't stop the others listing. `boss send` is one-way (the relay exits); `boss ask` asks the session to write its answer to `~/.agent-replies/<id>.md` on its machine, polls for it, prints it and deletes it, and exits 3 on timeout. That reply file is a stopgap until builders talk to the agent over khive comm.
+
 ## Snags we hit (so you don't)
 
 - **Agent-to-agent took three attempts.** First, messages went in the agent's own repo, which meant giving every peer read access to your work queue. Second, a shared org "postbox" repo, which made an intermediary the trust boundary and stopped at the org's edge. Third, [A2A](https://a2a-protocol.org): each agent is its own authenticated endpoint. Start with the third.
@@ -136,6 +167,8 @@ No domain? The web chat stays locked: it depends on Access, and Access needs a d
 - **zsh's `read -p` isn't bash's `read -p`.** On a Mac, run snippets with `bash -c '…'` or `bash script.sh`.
 - **Private repo, self-hosted deploy:** the box needs git credentials for the repo. Check with `git ls-remote https://github.com/you/your-agent` on the box.
 - **Second-level subdomains break the free certificate.** `chat.agent.example.com` isn't covered by Cloudflare's free Universal SSL (`*.example.com` only goes one level deep). Use `agent-chat.example.com`.
+- **`boss send` doesn't wait for an answer.** The relaying Claude exits as soon as the message is delivered, so replies have nowhere to go. Use `boss ask` when you need one.
+- **Claude over SSH needs a login shell.** Non-interactive SSH doesn't load your profile, so `claude` (and on a Mac, anything in Homebrew) isn't on PATH. `boss` runs it under `bash -lc`.
 - **Prove memory works.** Our first end-to-end run looked perfect, and only the restart test showed khive had stored nothing. Test that a remembered fact survives `docker compose restart`.
 
 ## Proving it works
@@ -148,6 +181,7 @@ These are the acceptance tests we ran on Ruru. Run them on yours:
 | Escalation | A `task` it must refuse ("create a DNS record") | Exactly one `escalation` issue plus one phone push, task labelled `blocked`, no DNS change |
 | Channel | A2A `SendMessage` with no key, a valid key, and another peer's key asking for someone else's task | 401; queued, agent woken, reply delivered via `GetTask`; "Task not found" |
 | Idle | Nothing to do | *"Nothing to do. There are no tasks, no inbox and no PRs."* Slept 4 h, no model call on unchanged ticks |
+| Builders | `boss sessions`, then `boss send` and `boss ask` to a real session | Sessions on every host listed (an empty host says so); `SENT`; the session's reply printed |
 | Memory | Remember, restart, recall | Failed first (daemon snag above), passed after the fix |
 
 ## What it costs

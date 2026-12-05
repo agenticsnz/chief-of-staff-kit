@@ -14,6 +14,7 @@ services:
       - state:/home/node/.agent
       - work:/work
       - models:/home/node/.lattice
+      - claude:/home/node/.claude   # chat sessions must survive redeploys (--resume)
     ports:
       - "127.0.0.1:8090:8090"   # web chat; publish through Cloudflare Tunnel + Access (PLAYBOOK step 8)
     restart: unless-stopped
@@ -39,3 +40,4 @@ volumes:
   state:
   work:
   models:
+  claude:

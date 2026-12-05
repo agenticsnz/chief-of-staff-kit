@@ -21,7 +21,7 @@ COPY --from=kkernel /out/bin/kkernel /usr/local/bin/kkernel
 # khive by Haiyang Li (github.com/ohdearquant/khive), Apache-2.0: licence travels with the binary
 COPY --from=kkernel /out/LICENSE /usr/share/doc/khive/LICENSE
 
-RUN mkdir -p /work /home/node/.agent /home/node/.khive /home/node/.lattice && chown -R node:node /work /home/node
+RUN mkdir -p /work /home/node/.agent /home/node/.khive /home/node/.lattice /home/node/.claude && chown -R node:node /work /home/node
 USER node
 ENV PATH=/home/node/.local/bin:$PATH HOME=/home/node KHIVE_NO_DAEMON=1
 RUN uv tool install lionagi
@@ -31,7 +31,8 @@ RUN uv venv -q /home/node/.peerlink && uv pip install -q --python /home/node/.pe
 COPY --chown=node:node agent/ /opt/agent/
 USER root
 RUN printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/peerlink/cli.py "$@"\n' > /usr/local/bin/peerlink \
- && chmod 755 /usr/local/bin/peerlink
+ && chmod 755 /usr/local/bin/peerlink \
+ && ln -s /opt/agent/boss.sh /usr/local/bin/boss
 USER node
 WORKDIR /work
 
