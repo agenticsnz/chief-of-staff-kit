@@ -66,6 +66,7 @@ footer() {  # footer <message id> [task id]; how the builder answers, appended t
   printf '%s\n' "" "--- Reply through the agent's khive. You are actor \`$A\`. Run this from Bash (one op per call, or several as [a, b]; content is a double-quoted string, so escape \\\" inside it):" \
     "$r <<'KHIVE'" "comm.reply(id=\"$1\", content=\"<your answer>\")" "KHIVE"
   [ -n "${2:-}" ] && printf '%s\n' "This is khive task $2. When you start: gtd.transition(id=\"$2\", status=\"active\"). When it's merged and closed: gtd.complete(id=\"$2\", result=\"<PR url>\") (status=\"cancelled\" if it was dropped)."
+  printf '%s\n' "Status pings: when you start, finish or get stuck on this, send the agent one line with the same command: comm.send(to=\"$ME\", content=\"$A <started|finished|stuck>: <one line>\"). The owner reads these through the agent."
   printf '%s\n' "Later messages from the agent: comm.inbox(status=\"unread\"). Keep commenting on the GitHub issue as usual; khive is for talking to the agent."
 }
 post() {  # post <file> [task id]; comm.send the brief as the agent to $A. Sets MID (the message id).
