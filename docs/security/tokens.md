@@ -11,6 +11,8 @@ The agent never builds, so it needs no write access to code. Never reuse the age
 
 Once you've made a token, put it in place with `deploy/rotate-tokens.sh` (see the end of this page).
 
+**Who does what.** Making, copying and deleting tokens is the human's job, in their own browser: an agent never creates, sees or pastes a token. An agent can point you at this page, check the result afterwards (step 8's output, or `docker compose -f deploy/compose.yaml exec agent gh issue list -R <home repo> -L 1`), and change the code or this page. You run `rotate-tokens.sh` yourself, on the box that hosts the agent, in **bash** (not zsh). It uses your own `gh` login there to set the deploy token's Actions secret.
+
 ## Part 1: the agent's `GH_TOKEN`
 
 What the agent needs, from its `gh` use (`agent/tick.sh`, `agent/operating-rules.md`, `agent/chat.md`):
@@ -30,6 +32,8 @@ A fine-grained token can always read public repositories, whatever you select. S
    - the agent's home repo
    - any **private** repo whose PRs the agent should follow. Public repos don't need adding.
    - **not** your ops/deploy repo, or anything holding infrastructure or secrets.
+
+   The permissions in step 6 apply to every repo you select, so each private repo you add also gives the agent Issues write there. That's acceptable, but add only repos you want the agent to follow.
 6. **Permissions** → **Repository permissions**. In newer versions of the page, click **+ Add permissions** and tick each one, then set its access level. Set exactly these:
    - **Actions:** Read-only (for `gh pr checks`)
    - **Commit statuses:** Read-only
@@ -67,6 +71,23 @@ If any hard check fails, `agent.env` isn't touched. When the token is saved, the
    - Leave everything else at **No access**.
 6. Click **Generate token** and copy it.
 7. On the box: `AGENT_DEPLOY_REPO=owner/ops-repo bash deploy/rotate-tokens.sh deploy`. Set `AGENT_DEPLOY_SECRET` if your workflow's secret isn't called `DEPLOY_TOKEN`. The script checks that the token can list the ops repo's workflows and can't see the home repo. Then it stores the token as the Actions secret on the home repo, using your own `gh` login and passing the value on stdin, never as an argument.
+
+If your home-repo workflow starts the ops repo's deploy workflow with `gh workflow run`, pass the branch: `gh workflow run deploy.yml --ref main -R owner/ops-repo`. Without `--ref`, `gh` first looks up the ops repo's default branch, which needs Contents read, so this Actions-only token fails with `repository.defaultBranchRef` not accessible.
+
+## When rotate-tokens.sh stops
+
+It changes nothing when it stops. The `STOP:` line gives GitHub's HTTP status, never the token. The most common mistake is pasting the deploy token at the first prompt, or a browser agent selecting your ops/deploy repo on the agent's token.
+
+| STOP line | Usual cause | Fix |
+|---|---|---|
+| `can't read <home repo> (HTTP 404)` | The token can't see the home repo. Often it's the deploy token pasted at the first prompt (that one only sees your ops repo). Otherwise the home repo isn't in **Selected repositories**, or **Resource owner** isn't the home repo's owner. | Paste the agent's token, or edit the token, add the repo and click **Update** (the token value doesn't change). Then run it again. |
+| `can't read ... (HTTP 401)` | Pasted wrongly, expired, or deleted. | Copy it again, or regenerate it. |
+| `can write contents` | **Contents** is Read and write. | Set it to Read-only. |
+| `can see <ops repo>` | Your ops/deploy repo is selected, or the token is an "All repositories" or classic token. | Use **Only select repositories**, without the ops repo. |
+| `gh issue list ... failed` | **Issues** isn't set (at least Read; it should be Read and write). | Set **Issues: Read and write**, then **Update**. |
+| `can't list <ops repo>'s workflows` (second prompt) | The deploy token doesn't have the ops repo selected or **Actions** access, or the agent's token was pasted here. | Paste the deploy token, or fix its repo and Actions access. |
+| `your own gh isn't logged in` | The box's own `gh` login has lapsed. | Run `gh auth login` on the box, then run the script again. |
+| `GH_TOKEN= lines (expected exactly 1)` | `agent.env` has been hand-edited. | Fix the file by hand so it has exactly one `GH_TOKEN=` line. |
 
 ## Optional: a machine user
 

@@ -261,6 +261,7 @@ Each host fails on its own: one machine asleep doesn't stop the others listing. 
 - **GitHub doesn't notify you of your own @-mentions.** If the agent posts with your token, its escalation issues are silent. That's why ntfy exists here. (Alternatively, give the agent its own machine-user account.)
 - **Env files are read when the container is created, not on restart.** After you change secrets, recreate it (`docker compose up -d`, or `--force-recreate`). `docker restart` won't pick them up.
 - **Hidden prompts swallow empty pastes.** If a token "saved" but the agent says it's missing, the paste was empty. Check the length, never the value.
+- **An Actions-only token can't `gh workflow run` without `--ref`.** Without a branch, `gh` looks up the target repo's default branch, which needs Contents read, so a narrow deploy token fails with `repository.defaultBranchRef` not accessible. If you dispatch a workflow in your deploy repo with an Actions-only token, pass `--ref <branch>`.
 - **zsh's `read -p` isn't bash's `read -p`.** On a Mac, run snippets with `bash -c '…'` or `bash script.sh`.
 - **Private repo, self-hosted deploy:** the box needs git credentials for the repo. Check with `git ls-remote https://github.com/you/your-agent` on the box.
 - **Second-level subdomains break the free certificate.** `chat.agent.example.com` isn't covered by Cloudflare's free Universal SSL (`*.example.com` only goes one level deep). Use `agent-chat.example.com`.

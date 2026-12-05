@@ -14,6 +14,7 @@ case "$t:$*" in
   own:"secret set DEPLOY_TOKEN -R o/home") cat >"$STUB_DIR/secret"; exit 0 ;;
   github_pat_DEPLOY*:"api repos/o/ops/actions/workflows -q .workflows[].path") echo .github/workflows/deploy.yml ;;
   github_pat_DEPLOY*:"api -i repos/o/home") st 404 ;;
+  *BLIND*:"api repos/o/home -q .permissions.push") echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *:"api repos/o/home -q .permissions.push") echo false ;;
   *:"api -i -X POST repos/o/home/git/refs"*) case "$t" in *WIDE*) st 422 ;; *) st 403 ;; esac ;;
   *:"api -i repos/o/ops") case "$t" in *OPSY*) st 200 ;; *) st 404 ;; esac ;;
@@ -61,6 +62,8 @@ refuse "not a token (sed metacharacters)" 'abc/def&\nabc def\\1\n%s\n' 'x'
 refuse "token with contents write" 'github_pat_WIDE\n'
 refuse "token that can see the deploy repo" 'github_pat_OPSY\n'
 refuse "bad mode" '' bogus
+refuse "token that can't read the home repo" 'github_pat_BLIND\n'
+grep -q "can't read o/home (HTTP 404)" <<<"$out" && ok "says why it can't read the home repo" || bad "no HTTP status: $out"
 
 # No deploy repo: GH_TOKEN only, no secret; deploy mode refuses.
 reset; out=$(printf 'github_pat_NEW2\n' | ROTATE_NO_RESTART=1 run); rc=$?
