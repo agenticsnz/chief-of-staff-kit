@@ -112,7 +112,11 @@ Nobody gets access to your repo, and you get none to theirs. Details in [PROTOCO
 
 ### 8. Chat with it (web)
 
-The agent also serves a Claude-style chat page on `127.0.0.1:8090`: streamed replies, conversation history, tool chips, light and dark, works on a phone. Each conversation is a real agent session with the same persona, rules, memory and repos. Quick things it just does; real work it turns into a `task` issue.
+The agent also serves a Claude-style chat page on `127.0.0.1:8090`: streamed replies, conversation history, markdown (code, lists, tables, quotes), light and dark, and it works on a phone. Each conversation is a real agent session with the same persona, rules, memory and repos. Quick things it just does; real work it turns into a `task` issue.
+
+- **Images:** attach up to 4 (PNG, JPEG, GIF or WebP, 5 MB each) with **+**, paste, or drag and drop. They're stored in the state volume and the agent reads them with its Read tool. Deleting a conversation deletes its images.
+- **Tool tags:** each tool call shows as a tag. Tap one (or press Enter on it) to see what it ran (for Bash, the command) and what came back, cut to 4 KB per field. The details are saved with the conversation, so they're still there after a reload.
+- **Lost sessions:** if a conversation's Claude session can't be resumed (a new image, a pruned session), the reply comes from a fresh session seeded with the last 10 messages of the stored history, so the chat keeps working.
 
 It's built to sit behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) (free for up to 50 users), and it **refuses everyone** until Access is set up:
 

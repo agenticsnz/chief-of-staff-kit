@@ -3,11 +3,14 @@
 Fail-closed auth: every request must carry a valid Cloudflare Access JWT (RS256, checked against the
 team's published keys, the app's AUD tag, and an allowed email). With Access unconfigured, nobody gets in.
 Each conversation is an agent session (persona, operating rules, chat rules, khive) resumed with --resume, streamed as SSE.
+If a session can't be resumed, the turn retries in a fresh session seeded with the recent stored history.
 """
 import asyncio
+import base64
 import json
 import os
 import pathlib
+import re
 import secrets
 import time
 
@@ -27,7 +30,12 @@ STATE = pathlib.Path(os.environ.get("AGENT_STATE", "/home/node/.agent")) / "webc
 STATIC = pathlib.Path(__file__).parent / "static"
 HOME = pathlib.Path(os.environ.get("AGENT_HOME", "/opt/agent"))
 WORK = os.environ.get("AGENT_WORK", "/work")
+IMG_MAX = int(os.environ.get("AGENT_CHAT_IMG_MAX", str(5 * 1024 * 1024)))   # bytes per image
+IMG_COUNT = 4
+IMG_TYPES = {b"\x89PNG\r\n\x1a\n": "png", b"\xff\xd8\xff": "jpg", b"GIF87a": "gif", b"GIF89a": "gif"}
 TIMEOUT = int(os.environ.get("AGENT_CHAT_TIMEOUT", "900"))
+RECAP_N, RECAP_CHARS = 10, 1500   # fallback history: last N messages, each cut to this many chars
+CLIP, TOOLS_KEEP = 4096, 30       # tool details: chars kept per input/output, tool calls kept per reply
 CHANNEL = ("\n\nChannel: web chat in a browser. Markdown renders: code blocks, lists, links, **bold**, and short "
            "headings are fine. Keep tables narrow; they may be on a phone.")
 
@@ -68,6 +76,14 @@ def guard(handler):
     return wrapped
 
 
+def sniff(data: bytes) -> str | None:
+    """Image type from magic bytes (never from what the client claims)."""
+    for magic, ext in IMG_TYPES.items():
+        if data.startswith(magic):
+            return ext
+    return "webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
+
+
 def conv_path(cid: str) -> pathlib.Path:
     if not cid.isalnum() or len(cid) > 32:
         raise ValueError("bad id")
@@ -91,17 +107,17 @@ async def index(_r):
 
 async def static(r: Request):
     name = r.path_params["name"]
-    if name not in ("app.js", "app.css", "icon.svg"):
+    if name not in ("app.js", "tools.js", "app.css", "icon.svg"):
         return Response(status_code=404)
     return FileResponse(STATIC / name)
 
 
-async def meta(_r):
-    return JSONResponse({"name": NAME, "owner": OWNER_NAME})
-
-
 async def healthz(_r):
     return JSONResponse({"ok": True})
+
+
+async def meta(_r):
+    return JSONResponse({"name": NAME, "owner": OWNER_NAME})
 
 
 async def list_convs(_r):
@@ -121,17 +137,60 @@ async def get_conv(r: Request):
 
 async def delete_conv(r: Request):
     try:
-        conv_path(r.path_params["cid"]).unlink(missing_ok=True)
+        path = conv_path(r.path_params["cid"])
+        if path.exists():
+            for n in json.loads(path.read_text()).get("messages", []):
+                for img in n.get("images", []):
+                    if re.fullmatch(r"[0-9a-f]{24}\.(png|jpg|gif|webp)", img):
+                        (IMGS / img).unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
     except ValueError:
         pass
     return JSONResponse({"ok": True})
 
 
+async def image(r: Request):
+    name = r.path_params["name"]
+    if not re.fullmatch(r"[0-9a-f]{24}\.(png|jpg|gif|webp)", name) or not (IMGS / name).is_file():
+        return Response(status_code=404)
+    return FileResponse(IMGS / name, headers={"Content-Disposition": "inline"})
+
+
 async def send(r: Request):
-    body = await r.json()
+    if int(r.headers.get("content-length") or 0) > IMG_COUNT * IMG_MAX * 4 // 3 + 100_000:
+        return JSONResponse({"error": "too large"}, 413)
+    try:
+        body = await r.json()
+    except ValueError:
+        return JSONResponse({"error": "bad json"}, 400)
     text = str(body.get("text", "")).strip()[:20000]
-    if not text:
+    raw = body.get("images") or []
+    if not isinstance(raw, list) or len(raw) > IMG_COUNT:
+        return JSONResponse({"error": f"at most {IMG_COUNT} images"}, 400)
+    blobs = []
+    for item in raw:
+        try:
+            data = base64.b64decode(str(item), validate=True)
+        except ValueError:
+            return JSONResponse({"error": "bad image"}, 400)
+        if len(data) > IMG_MAX:
+            return JSONResponse({"error": f"image over {IMG_MAX // 1024 // 1024} MB limit"}, 413)
+        ext = sniff(data)
+        if not ext:
+            return JSONResponse({"error": "images must be PNG, JPEG, GIF or WebP"}, 415)
+        blobs.append((data, ext))
+    if not text and not blobs:
         return JSONResponse({"error": "empty"}, 400)
+    names = []
+    for data, ext in blobs:
+        name = f"{secrets.token_hex(12)}.{ext}"
+        (IMGS / name).write_bytes(data)
+        names.append(name)
+    prompt = text
+    if names:
+        prompt += "\n\n" + "\n".join(f"[Image attached by {OWNER_NAME or 'the user'}, view it with the Read tool: {IMGS / n}]" for n in names)
+    prompt = prompt.strip()
+    text = text or "(image)"
     cid = body.get("id") or secrets.token_hex(8)
     try:
         conv = load_conv(cid)
@@ -139,55 +198,31 @@ async def send(r: Request):
         conv = {"id": cid, "title": text[:60], "session": None, "messages": [], "updated": time.time()}
     except ValueError:
         return JSONResponse({"error": "bad id"}, 400)
-    conv["messages"].append({"role": "user", "text": text, "at": time.time()})
+    conv["messages"].append({"role": "user", "text": text, "images": names, "at": time.time()})
     save_conv(conv)
 
     async def stream():
         lock = _locks.setdefault(cid, asyncio.Lock())
         async with lock:
             yield sse("conv", {"id": cid, "title": conv["title"]})
-            system = "\n\n".join((HOME / f).read_text() for f in ("persona.md", "operating-rules.md", "chat.md")) + CHANNEL
-            args = ["claude", "-p", text, "--append-system-prompt", system, "--mcp-config", str(HOME / "mcp.json"),
-                    "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose",
-                    "--include-partial-messages"]
-            if os.environ.get("AGENT_MODEL"):
-                args += ["--model", os.environ["AGENT_MODEL"]]
-            if conv.get("session"):
-                args += ["--resume", conv["session"]]
-            proc = await asyncio.create_subprocess_exec(*args, cwd=WORK, stdout=asyncio.subprocess.PIPE,
-                                                        stderr=asyncio.subprocess.DEVNULL, limit=16 * 1024 * 1024)
-            reply, session, deadline = "", conv.get("session"), time.time() + TIMEOUT
-            try:
-                while True:
-                    line = await asyncio.wait_for(proc.stdout.readline(), timeout=max(1, deadline - time.time()))
-                    if not line:
-                        break
-                    try:
-                        ev = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    session = ev.get("session_id") or session
-                    if ev.get("type") == "stream_event":
-                        e = ev.get("event", {})
-                        if e.get("type") == "content_block_delta" and e.get("delta", {}).get("type") == "text_delta":
-                            reply += e["delta"]["text"]
-                            yield sse("delta", {"text": e["delta"]["text"]})
-                        elif e.get("type") == "content_block_start" and e.get("content_block", {}).get("type") == "tool_use":
-                            yield sse("tool", {"name": e["content_block"].get("name", "tool")})
-                        elif e.get("type") == "message_start" and reply and not reply.endswith("\n\n"):
-                            reply += "\n\n"
-                            yield sse("delta", {"text": "\n\n"})
-                    elif ev.get("type") == "result" and not reply.strip():
-                        reply = str(ev.get("result") or "")
-                        yield sse("delta", {"text": reply})
-            except asyncio.TimeoutError:
-                proc.kill()
-                note = f"\n\n_(Stopped after {TIMEOUT // 60} min. Big jobs belong in a task issue.)_"
-                reply += note
-                yield sse("delta", {"text": note})
-            await proc.wait()
-            conv.update(session=session, updated=time.time())
-            conv["messages"].append({"role": "agent", "text": reply.strip() or "(no reply)", "at": time.time()})
+            run = {"reply": "", "tools": {}, "deadline": time.time() + TIMEOUT}
+            old = conv.get("session")
+            if not old and len(conv["messages"]) > 1:   # an earlier fallback also failed: seed from history
+                prompt_now = recap(conv["messages"][:-1]) + prompt
+            else:
+                prompt_now = prompt
+            async for chunk in claude(prompt_now, old, run):
+                yield chunk
+            if old and run["failed"]:
+                # The session is gone (new image, pruned): start fresh, seeded with the stored history.
+                print(f"webchat: resume of {old} failed ({run['why']}); starting a fresh session", flush=True)
+                async for chunk in claude(recap(conv["messages"][:-1]) + prompt, None, run):
+                    yield chunk
+            conv.update(session=run["session"] if run["got"] else old, updated=time.time())
+            msg = {"role": "agent", "text": run["reply"].strip() or "(no reply)", "at": time.time()}
+            if run["tools"]:
+                msg["tools"] = list(run["tools"].values())[:TOOLS_KEEP]
+            conv["messages"].append(msg)
             save_conv(conv)
             yield sse("done", {})
 
@@ -195,11 +230,162 @@ async def send(r: Request):
                              headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
 
+def recap(messages: list) -> str:
+    """The last few stored messages, as a clearly marked preamble for a fresh session."""
+    lines = []
+    for m in messages[-RECAP_N:]:
+        text = str(m.get("text", "")).strip()
+        if len(text) > RECAP_CHARS:
+            text = text[:RECAP_CHARS] + " [...]"
+        lines.append(f"{(OWNER_NAME or 'User') if m.get('role') == 'user' else NAME}: {text}")
+    if not lines:
+        return ""
+    return ("[Earlier conversation, restored from the web chat history because the previous session could not be "
+            "resumed. Messages are truncated. Use it as context; don't reply to it.]\n" + "\n\n".join(lines)
+            + "\n[End of earlier conversation]\n\nNew message:\n")
+
+
+async def claude(prompt: str, session: str | None, run: dict):
+    """Run one claude turn, yielding SSE chunks. Sets run["failed"] when a resume plainly didn't work
+    (no content and a non-zero exit, "No conversation found", or no events at all), so the caller can retry."""
+    system = "\n\n".join((HOME / f).read_text() for f in ("persona.md", "operating-rules.md", "chat.md")) + CHANNEL
+    args = ["claude", "-p", prompt, "--append-system-prompt", system, "--mcp-config", str(HOME / "mcp.json"),
+            "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose",
+            "--include-partial-messages"]
+    if os.environ.get("AGENT_MODEL"):
+        args += ["--model", os.environ["AGENT_MODEL"]]
+    if session:
+        args += ["--resume", session]
+    proc = await asyncio.create_subprocess_exec(*args, cwd=WORK, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE, limit=16 * 1024 * 1024)
+    errors = asyncio.create_task(proc.stderr.read())
+    got, events, result, new_session, timed_out = False, 0, "", None, False
+    blocks, partial = {}, {}   # content-block index -> tool id; tool id -> input JSON so far
+    try:
+        while True:
+            line = await asyncio.wait_for(proc.stdout.readline(), timeout=max(1, run["deadline"] - time.time()))
+            if not line:
+                break
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            events += 1
+            new_session = ev.get("session_id") or new_session
+            kind, sub = ev.get("type"), ev.get("parent_tool_use_id")   # sub: a subagent's own traffic; skipped
+            if kind == "stream_event":
+                e = ev.get("event", {})
+                delta, block = e.get("delta", {}), e.get("content_block", {})
+                if e.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                    got = True
+                    run["reply"] += delta["text"]
+                    yield sse("delta", {"text": delta["text"]})
+                elif e.get("type") == "content_block_delta" and delta.get("type") == "input_json_delta":
+                    tid = blocks.get(e.get("index"))
+                    if tid in partial and len(partial[tid]) < 4 * CLIP * 16:
+                        partial[tid] += str(delta.get("partial_json", ""))
+                elif e.get("type") == "content_block_start" and block.get("type") == "tool_use":
+                    got = True
+                    tid = str(block.get("id") or f"tool{len(run['tools'])}")
+                    blocks[e.get("index")], partial[tid] = tid, ""
+                    yield tool_start(run, tid, block.get("name"))
+                elif e.get("type") == "content_block_stop" and e.get("index") in blocks:
+                    tid = blocks.pop(e["index"])
+                    try:   # empty or cut short: the whole input also comes in the assistant event
+                        chunk = tool_input(run, tid, json.loads(partial.pop(tid, "") or "null"))
+                    except json.JSONDecodeError:
+                        chunk = None
+                    if chunk:
+                        yield chunk
+                elif e.get("type") == "message_start":
+                    blocks.clear()
+                    if run["reply"] and not run["reply"].endswith("\n\n"):
+                        run["reply"] += "\n\n"
+                        yield sse("delta", {"text": "\n\n"})
+            elif kind == "assistant" and not sub:
+                for b in content(ev):
+                    if b.get("type") == "tool_use" and b.get("id"):
+                        got = True
+                        if str(b["id"]) not in run["tools"]:
+                            yield tool_start(run, str(b["id"]), b.get("name"))
+                        chunk = tool_input(run, str(b["id"]), b.get("input"))
+                        if chunk:
+                            yield chunk
+            elif kind == "user" and not sub:
+                for b in content(ev):
+                    if b.get("type") == "tool_result" and str(b.get("tool_use_id")) in run["tools"]:
+                        yield tool_result(run, str(b["tool_use_id"]), b.get("content"), bool(b.get("is_error")))
+            elif kind == "result":
+                result = str(ev.get("result") or "")
+                got = got or bool(result.strip() and not ev.get("is_error"))
+    except asyncio.TimeoutError:
+        proc.kill()
+        timed_out = got = True
+    await proc.wait()
+    err = (await errors).decode(errors="replace")
+    gone = "No conversation found" in err + result
+    run["got"] = got
+    run["session"] = new_session or session
+    run["failed"] = bool(session) and not got and (proc.returncode != 0 or gone or events == 0)
+    run["why"] = "session not found" if gone else f"exit {proc.returncode}, {events} events"
+    if run["failed"]:
+        return
+    if timed_out:
+        note = f"\n\n_(Stopped after {TIMEOUT // 60} min. Big jobs belong in a task issue.)_"
+        run["reply"] += note
+        yield sse("delta", {"text": note})
+    elif not run["reply"].strip() and result:
+        run["reply"] = result
+        yield sse("delta", {"text": result})
+
+
+def content(ev: dict) -> list:
+    c = (ev.get("message") or {}).get("content")
+    return [b for b in c if isinstance(b, dict)] if isinstance(c, list) else []
+
+
+def clip(t: dict, field: str, text: str) -> dict:
+    """Store text in t[field], cut to CLIP chars; t[field + "_cut"] records the full length when cut."""
+    t[field] = text[:CLIP]
+    if len(text) > CLIP:
+        t[field + "_cut"] = len(text)
+    return {k: v for k, v in t.items() if k.startswith(field)}
+
+
+def tool_start(run: dict, tid: str, name) -> str:
+    run["tools"][tid] = {"name": str(name or "tool")[:100]}
+    return sse("tool", {"id": tid, "name": run["tools"][tid]["name"]})
+
+
+def tool_input(run: dict, tid: str, inp) -> str | None:
+    t = run["tools"].get(tid)
+    if t is None or "input" in t or inp is None:
+        return None
+    if t["name"] == "Bash" and isinstance(inp, dict) and isinstance(inp.get("command"), str):
+        text = inp["command"]
+    else:
+        text = inp if isinstance(inp, str) else json.dumps(inp, indent=1, ensure_ascii=False)
+    return sse("tool_input", {"id": tid, **clip(t, "input", text)})
+
+
+def tool_result(run: dict, tid: str, out, is_error: bool) -> str:
+    if isinstance(out, list):
+        out = "\n".join(str(c.get("text", "")) if c.get("type") == "text" else f"[{c.get('type', 'content')}]"
+                        for c in out if isinstance(c, dict))
+    elif not isinstance(out, str):
+        out = "" if out is None else json.dumps(out, ensure_ascii=False)
+    t = run["tools"][tid]
+    if is_error:
+        t["is_error"] = True
+    return sse("tool_result", {"id": tid, "is_error": is_error, **clip(t, "output", out)})
+
+
 def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-STATE.mkdir(parents=True, exist_ok=True)
+IMGS = STATE / "img"
+IMGS.mkdir(parents=True, exist_ok=True)
 app = Starlette(routes=[
     Route("/", guard(index)),
     Route("/healthz", healthz),
@@ -208,6 +394,7 @@ app = Starlette(routes=[
     Route("/api/conversations", guard(list_convs)),
     Route("/api/conversations/{cid}", guard(get_conv), methods=["GET"]),
     Route("/api/conversations/{cid}", guard(delete_conv), methods=["DELETE"]),
+    Route("/api/img/{name}", guard(image)),
     Route("/api/send", guard(send), methods=["POST"]),
 ])
 
