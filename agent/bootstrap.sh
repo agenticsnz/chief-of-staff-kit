@@ -12,6 +12,12 @@ git config --global init.defaultBranch main
 mkdir -p "$HOME/.khive" /work
 # khive runs in-process (KHIVE_NO_DAEMON=1); clear any stale warm-daemon files so strict mode never trips
 rm -f "$HOME/.khive/khived.sock" "$HOME/.khive/khived.pid" "$HOME/.khive/khived.pid.exit"
+# khive memory visibility receipts: one 32-byte signing key, made once, kept on the khive volume.
+# kkernel.sh picks it up; it is never printed. Replacing it invalidates receipts already issued.
+if [ ! -s "$HOME/.khive/receipt.key" ]; then
+  ( umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "$HOME/.khive/receipt.key" )
+  echo "khive: made a memory receipt key"
+fi
 kkernel --version || { echo "kkernel missing"; ok=1; }
 claude --version || { echo "claude missing"; ok=1; }
 li --help >/dev/null 2>&1 || echo "lionagi (li) not available; subagents only"

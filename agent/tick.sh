@@ -21,11 +21,22 @@ tasks=$(gh issue list -R "$AGENT_HOME_REPO" -l task -s open -L 50 \
 # Peer agents reach this agent over A2A (peerlink container); messages queue on the shared volume.
 inbox=$(peerlink inbox 2>/dev/null || echo '[]')
 peer_replies=$(peerlink check 2>/dev/null || echo '[]')
+# khive: fire due reminders/schedules first (no daemon here, so nothing else does), then read the agent's
+# unread comm (builder replies, reminders) and open gtd tasks. Stable fields only, so the hash moves
+# exactly when something new arrives or a task changes.
+(cd ~ && kkernel exec --pending-events >/dev/null 2>&1) || log "khive pending-events drain failed"
+khive=$(cd ~ && kkernel exec --actor "${AGENT_KHIVE_ACTOR:-agent}" --presentation agent --log error \
+  '[comm.inbox(status="unread", limit=30), gtd.tasks(limit=50)]' 2>/dev/null \
+  | jq -c '{unread: [.results[0].result.messages[]? | {id: .full_id, from, subject, thread_id: .properties.thread_id, at: .created_at, text: (.content // .preview | .[0:600])}],
+            tasks: [(.results[1].result | if type=="object" then .tasks else . end)[]? | {id: .full_id, title, assignee, status, priority, updated_at}]}' 2>/dev/null) \
+  || khive='{"error":"khive unavailable"}'
+[ -n "$khive" ] || khive='{"error":"khive unavailable"}'
 escalations=$(gh issue list -R "$AGENT_HOME_REPO" -l escalation -s open -L 20 --json number,title,updatedAt) || exit 1
 prs=$(gh search prs "Opened by $AGENT_NAME" in:body --owner "$AGENT_OWNER" --state open --json repository,number,title,updatedAt -L 30 2>/dev/null || echo '[]')
 
-briefing=$(jq -n --argjson tasks "$tasks" --argjson inbox "$inbox" --argjson esc "$escalations" --argjson prs "$prs" --argjson replies "$peer_replies" \
-  '{open_tasks:$tasks, trusted_inbox:$inbox, open_escalations:$esc, open_agent_prs:$prs, replies_from_peers:$replies}')
+briefing=$(jq -n --argjson tasks "$tasks" --argjson inbox "$inbox" --argjson esc "$escalations" --argjson prs "$prs" --argjson replies "$peer_replies" --argjson khive "$khive" \
+  '{open_tasks:$tasks, trusted_inbox:$inbox, open_escalations:$esc, open_agent_prs:$prs, replies_from_peers:$replies,
+    khive_unread:$khive.unread, gtd_open:$khive.tasks, khive_error:$khive.error}')
 
 hash=$(printf '%s' "$briefing" | sha256sum | cut -c1-16)
 last_hash=$(cat "$AGENT_STATE/last_hash" 2>/dev/null || true)
@@ -43,7 +54,7 @@ prompt=$(cat <<EOF
 Tick at $(date -u +%FT%TZ). Home repo: $AGENT_HOME_REPO. Owner: $AGENT_OWNER.
 Known peers: $(peerlink peers 2>/dev/null | jq -r 'keys|join(", ")' 2>/dev/null || echo none). Builder hosts: $(boss hosts 2>/dev/null | tr '\n' ' ' || echo unset); default builder session: ${AGENT_BUILDER_SESSION:-unset}.
 
-Briefing (filtered: tasks by owner only; trusted_inbox = A2A messages from keyed peers, replies_from_peers = answers to messages you sent; use `peerlink`):
+Briefing (filtered: tasks by owner only; trusted_inbox = A2A messages from keyed peers, replies_from_peers = answers to messages you sent; use `peerlink`. khive_unread = your unread khive comm: builder replies and your own due reminders; gtd_open = open khive tasks, with each builder as assignee):
 \`\`\`json
 $briefing
 \`\`\`
