@@ -41,7 +41,7 @@ fi
 log "waking $AGENT_NAME (briefing $hash, $busy in progress)"
 prompt=$(cat <<EOF
 Tick at $(date -u +%FT%TZ). Home repo: $AGENT_HOME_REPO. Owner: $AGENT_OWNER.
-Known peers: $(peerlink peers 2>/dev/null | jq -r 'keys|join(", ")' 2>/dev/null || echo none). Max parallel tasks: $AGENT_MAX_PARALLEL.
+Known peers: $(peerlink peers 2>/dev/null | jq -r 'keys|join(", ")' 2>/dev/null || echo none). Builder hosts: $(boss hosts 2>/dev/null | tr '\n' ' ' || echo unset); default builder session: ${AGENT_BUILDER_SESSION:-unset}.
 
 Briefing (filtered: tasks by owner only; trusted_inbox = A2A messages from keyed peers, replies_from_peers = answers to messages you sent; use `peerlink`):
 \`\`\`json

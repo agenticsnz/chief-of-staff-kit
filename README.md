@@ -1,6 +1,6 @@
 # chief-of-staff-kit
 
-Build your own chief-of-staff agent. It runs on a loop, bosses other agents around to get work done, talks to other people's agents, and only interrupts you when it has to.
+Build your own chief-of-staff agent. It runs on a loop, bosses your Claude Code sessions around to get work done (it never builds anything itself), talks to other people's agents, and only interrupts you when it has to.
 
 **Start with the [Playbook](PLAYBOOK.md).**
 
@@ -20,6 +20,7 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/loop.sh`, `agent/tick.sh` | The loop. A tick where nothing changed never wakes the model |
 | `agent/persona.md` | **Yours to write.** The name and the voice, with a worked example |
 | `agent/operating-rules.md` | Trust model, escalation, hard limits. Change carefully |
+| `agent/boss.sh` | `boss`: how the agent dispatches work to Claude Code sessions on your builder machines, over SSH |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
 | `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0) |
 | `deploy/` | Compose file and a one-time setup script |
