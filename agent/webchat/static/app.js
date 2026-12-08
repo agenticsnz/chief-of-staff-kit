@@ -194,7 +194,7 @@ window.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [
 window.addEventListener("drop", (e) => { if (e.dataTransfer?.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
 input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
 $("composer").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
-document.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => send(b.textContent)));
+document.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => send(b.dataset.prompt || b.textContent)));
 $("newChat").addEventListener("click", () => { history.replaceState(null, "", "#"); open(null); });
 $("menu").addEventListener("click", () => $("side").classList.toggle("open"));
 $("del").addEventListener("click", async () => {
