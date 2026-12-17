@@ -31,9 +31,11 @@ RUN mkdir -p /work /home/node/.agent /home/node/.khive /home/node/.lattice /home
 USER node
 ENV PATH=/home/node/.local/bin:$PATH HOME=/home/node KHIVE_NO_DAEMON=1
 RUN uv tool install lionagi==1.3.0
-# peerlink: the agent's A2A front door (a2a-sdk is Apache-2.0, a2aproject/a2a-python)
+# peerlink: the agent's A2A front door (a2a-sdk is Apache-2.0, a2aproject/a2a-python). The same venv runs the
+# web chat and Slack front ends (slack_sdk is MIT, slackapi/python-slack-sdk).
 RUN uv venv -q /home/node/.peerlink && uv pip install -q --python /home/node/.peerlink/bin/python \
-      "a2a-sdk[http-server,sqlite]==1.4.0" uvicorn==0.55.0 httpx==0.29.0 "pyjwt[crypto]==2.15.1" cryptography==51.0.1
+      "a2a-sdk[http-server,sqlite]==1.4.0" uvicorn==0.55.0 httpx==0.29.0 "pyjwt[crypto]==2.15.1" cryptography==51.0.1 \
+      slack_sdk==3.52.0
 COPY --chown=node:node agent/ /opt/agent/
 USER root
 RUN printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/peerlink/cli.py "$@"\n' > /usr/local/bin/peerlink \

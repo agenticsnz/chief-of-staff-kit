@@ -11,6 +11,11 @@ until /opt/agent/bootstrap.sh; do
   for _ in $(seq 10); do date +%s > "$AGENT_STATE/heartbeat"; sleep 60; done
 done
 
+# Slack chat (Socket Mode, DMs from SLACK_OWNER_ID only), if its tokens are set, restarted if it dies.
+if [ -n "${SLACK_BOT_TOKEN:-}" ] && [ -n "${SLACK_APP_TOKEN:-}" ]; then
+  ( while true; do /home/node/.peerlink/bin/python /opt/agent/slack/bot.py; echo "slack bot exited; restarting in 10s"; sleep 10; done ) &
+fi
+
 # Web chat on :8090 (refuses everyone until Cloudflare Access is configured), restarted if it dies.
 ( cd /opt/agent/webchat && while true; do /home/node/.peerlink/bin/python server.py; echo "webchat exited; restarting in 10s"; sleep 10; done ) &
 

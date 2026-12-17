@@ -159,6 +159,17 @@ The app checks the signed Access token itself on every request (signature, AUD, 
 
 No domain? The web chat stays locked: it depends on Access, and Access needs a domain on Cloudflare (a cheap one is fine). Everything else in the kit works without it.
 
+**Slack (optional, no domain needed).** The agent can also answer your Slack DMs and send its alerts there, and, if you want, answer anyone who @mentions it in channels you pick. It uses Socket Mode, an outbound websocket, so nothing is published and there's no tunnel to set up.
+
+1. At api.slack.com/apps: Create New App, From a manifest, pick your workspace and paste [`deploy/slack-manifest.yaml`](deploy/slack-manifest.yaml) (rename "Agent" first).
+2. Basic Information, App-Level Tokens: generate one with `connections:write`. That's `SLACK_APP_TOKEN` (`xapp-`).
+3. Install the app (an admin may need to approve it) and copy the Bot User OAuth Token: `SLACK_BOT_TOKEN` (`xoxb-`).
+4. Your member ID (your Slack profile, ⋮, Copy member ID) is `SLACK_OWNER_ID`. Only DMs from that ID get the full agent; anyone else's DM is logged and ignored.
+5. Put the three in `agent.env` and recreate the container. DM the app. `!new` starts a fresh conversation (Slack swallows unknown `/commands`). Messages you share into the DM from someone else reach the agent tagged as untrusted content.
+6. Channels (optional): put channel IDs (the channel's About tab) in `SLACK_CHANNELS` and invite the app to each (`/invite @YourAgent`). There, anyone can @mention it and it replies in the thread. That agent runs with no tools and no MCP servers (`--tools "" --strict-mcp-config`, in `/tmp`) under the persona plus [`agent/channel.md`](agent/channel.md), so it can talk but can't read your mail, memory, khive or repos, or act. Every message is marked untrusted with the sender's name, each thread keeps its own session, and each person gets 10 mentions per 10 minutes. When someone needs you, it says it'll pass it on and adds a `FOR OWNER:` line, which the bot strips and sends to your DM with a link. You get channel mode in channels too; real work goes through your DM. Edit `channel.md` to set what it may talk about.
+
+The bot token sits in the agent's environment, like its other secrets, so a hijacked agent could post as the bot. Keep the scopes to the manifest's.
+
 ### 9. Builders: who actually does the work
 
 Your agent is a chief of staff, not a developer. It **never builds**: no code, commits, PRs, merges or deploys, not even a one-line fix. It writes a clear brief and hands it to a **builder**, an ordinary interactive Claude Code session you keep open on one of your machines, then chases and checks the result. Builders do the branch, PR, CI and merge, and comment on the issue as they go. Why: builders work in your real checkouts with your tools, you can watch and steer them, and a bad brief costs a message rather than a bad merge.
@@ -292,7 +303,7 @@ These are the acceptance tests we ran on Ruru. Run them on yours:
 | Idle | Nothing to do | *"Nothing to do. There are no tasks, no inbox and no PRs."* Slept 4 h, no model call on unchanged ticks |
 | Builders | `boss sessions`; `gtd.assign` + `boss send` to a real session; the builder replies with `khive-as` | Sessions on every host listed (an empty host says so); `SENT`; the reply in the agent's comm inbox, the gtd task `active` then `cancelled` |
 | Memory | Remember, restart, recall | Failed first (daemon snag above), passed after the fix |
-| Tests | `tests/tick_test.sh`, `tests/notify_test.sh`, `tests/webchat_test.py` (CI runs them) | Oversized inbox capped, not blanked; notify rate limit holds; web chat refuses cross-origin and Origin-less writes |
+| Tests | `tests/tick_test.sh`, `tests/notify_test.sh`, `tests/webchat_test.py`, `tests/slack_test.py` (CI runs them) | Oversized inbox capped, not blanked; notify rate limit holds; web chat refuses cross-origin and Origin-less writes; Slack gives the full agent to the owner's DMs only, and channels get a tool-less agent with untrusted wrapping |
 
 ## What it costs
 

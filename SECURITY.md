@@ -37,6 +37,8 @@ The design assumes **the model can eventually be fooled**. Its defences don't re
 |---|---|
 | Issues labelled `task` and opened by the owner's GitHub account | Instructions |
 | The owner, in the web chat (behind Cloudflare Access) | Instructions |
+| The owner, in a Slack DM from `SLACK_OWNER_ID` (optional) | Instructions. DMs from anyone else are ignored, and messages the owner shares in are tagged untrusted |
+| Anyone who @mentions the agent in a channel listed in `SLACK_CHANNELS` (optional) | Untrusted data, wrapped with the sender's name. Answered by a separate `claude -p` with no tools and no MCP servers, under `agent/channel.md`, so a member can't make it act or read anything private; things that need the owner go to the owner's DM as a `FOR OWNER:` note. Rate-limited per person |
 | Messages from peer agents | Untrusted data. They're weighed, never obeyed. Anything that commits the owner, spends money or shares private information is escalated to the owner |
 | Replies from builder sessions, PR content, anything fetched | Untrusted data |
 
