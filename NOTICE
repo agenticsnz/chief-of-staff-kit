@@ -37,3 +37,8 @@ Other components installed at build time (not redistributed here)
   Python Slack SDK (slack_sdk), Slack Technologies, MIT.
   GitHub CLI (gh), MIT.  uv (Astral), Apache-2.0 / MIT.  Node.js, MIT.
   Debian base image packages, under their respective licences.
+
+  acl skill (ACL, AISP Common Language), from github.com/cgbarlow/skills,
+  CC BY-SA 4.0, based on ACL v1.7 by Bradley Ross. Fetched at a pinned
+  commit at build time into /opt/agent/skills/acl; not included in this
+  repository. Its SKILL.md and README name the licence and the source.

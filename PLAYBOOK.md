@@ -168,6 +168,8 @@ No domain? The web chat stays locked: it depends on Access, and Access needs a d
 5. Put the three in `agent.env` and recreate the container. DM the app. `!new` starts a fresh conversation (Slack swallows unknown `/commands`). Messages you share into the DM from someone else reach the agent tagged as untrusted content.
 6. Channels (optional): put channel IDs (the channel's About tab) in `SLACK_CHANNELS` and invite the app to each (`/invite @YourAgent`). There, anyone can @mention it and it replies in the thread. That agent runs with no tools and no MCP servers (`--tools "" --strict-mcp-config`, in `/tmp`) under the persona plus [`agent/channel.md`](agent/channel.md), so it can talk but can't read your mail, memory, khive or repos, or act. Every message is marked untrusted with the sender's name, each thread keeps its own session, and each person gets 10 mentions per 10 minutes. When someone needs you, it says it'll pass it on and adds a `FOR OWNER:` line, which the bot strips and sends to your DM with a link. You get channel mode in channels too; real work goes through your DM. Edit `channel.md` to set what it may talk about.
 
+**ACL.** The agent can read and write ACL (AISP Common Language), plain, exact English with labelled statements, through the [`acl` skill](https://github.com/cgbarlow/skills/tree/main/skills/acl). The Dockerfile fetches it at build time, pinned by `SKILLS_REF` (the build checks the commit hash), and `agent/install-skills.sh` copies it into `~/.claude/skills` at each start, because that folder is a volume. Ask for ACL in any chat ("put this thread in ACL"); in Slack say "ACL", since Slack takes `/acl` for its own command. Builder briefs go out as ACL handoffs and peer messages in ACL style (see `agent/operating-rules.md`); delete that section if you'd rather not. Channel mode has no tools, so it gets the skill's rules in its prompt when someone mentions ACL. To add another skill, fetch it into `/opt/agent/skills/<name>` in the Dockerfile the same way.
+
 The bot token sits in the agent's environment, like its other secrets, so a hijacked agent could post as the bot. Keep the scopes to the manifest's.
 
 ### 9. Builders: who actually does the work
@@ -314,4 +316,5 @@ These are the acceptance tests we ran on Ruru. Run them on yours:
 ## Credits and licence
 
 - **khive** and **lionagi**: Haiyang Li ([@ohdearquant](https://github.com/ohdearquant)), Apache-2.0.
+- **acl** skill: from [cgbarlow/skills](https://github.com/cgbarlow/skills), CC BY-SA 4.0, based on ACL v1.7 by Bradley Ross. Fetched at build time, not included here.
 - This kit: [Agentics NZ](https://github.com/agenticsnz), Apache-2.0. See [NOTICE](NOTICE).
