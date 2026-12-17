@@ -38,6 +38,18 @@ RUN uv venv -q /home/node/.peerlink && uv pip install -q --python /home/node/.pe
       slack_sdk==3.52.0
 COPY --chown=node:node agent/ /opt/agent/
 USER root
+# Skills the agent can use, pinned by commit (the fetch checks the hash). They land in /opt/agent/skills;
+# bootstrap.sh copies them into ~/.claude/skills (a volume) at each start. Add or swap skills here.
+# acl: ACL (AISP Common Language), github.com/cgbarlow/skills, CC BY-SA 4.0, based on ACL v1.7 by Bradley Ross.
+ARG SKILLS_REPO=https://github.com/cgbarlow/skills
+ARG SKILLS_REF=30e7de9b3f440589a7a71dc92889b1f4d99f03be
+RUN git init -q /tmp/skills \
+ && git -C /tmp/skills fetch -q --depth 1 "${SKILLS_REPO}" "${SKILLS_REF}" \
+ && git -C /tmp/skills checkout -q FETCH_HEAD \
+ && test "$(git -C /tmp/skills rev-parse HEAD)" = "${SKILLS_REF}" \
+ && mkdir -p /opt/agent/skills \
+ && cp -R /tmp/skills/skills/acl /opt/agent/skills/acl \
+ && rm -rf /opt/agent/skills/acl/evals /tmp/skills
 RUN printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/peerlink/cli.py "$@"\n' > /usr/local/bin/peerlink \
  && chmod 755 /usr/local/bin/peerlink \
  && ln -s /opt/agent/boss.sh /usr/local/bin/boss \

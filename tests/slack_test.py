@@ -142,4 +142,23 @@ check("channel mode: no tools, strict MCP, no skip-permissions, no mcp-config, n
       a[a.index("--tools") + 1] == "" and "--strict-mcp-config" in a and "--dangerously-skip-permissions" not in a
       and "--mcp-config" not in a and seen["cwd"] == "/tmp" and r == ("hi", "z"))
 check("channel mode never loads the operating rules", "operating-rules" not in " ".join(a))
+# ACL: channel mode gets the skill's rules in its system prompt only when the message mentions ACL
+skill = tmp / "SKILL.md"
+skill.write_text("---\nname: acl\ndescription: x\n---\n\n# ACL rules\nOne claim per sentence.\n")
+bot2.ACL_SKILL = skill
+check("acl_rules: no mention, nothing added", bot2.acl_rules("what's an oracle? declare it") == "")
+r1 = bot2.acl_rules("can you put this thread in ACL?")
+check("acl_rules: a mention adds the rules without the frontmatter",
+      "One claim per sentence." in r1 and "name: acl" not in r1 and "no tools here" in r1)
+check("acl_rules: missing skill file adds nothing", (setattr(bot2, "ACL_SKILL", tmp / "nope.md"), bot2.acl_rules("acl please"))[1] == "")
+bot2.ACL_SKILL = skill
+pathlib.Path.read_text = lambda self, *a, **k: "persona" if str(self) == "/opt/agent/persona.md" else orig_read(self, *a, **k)
+bot2.ask_channel("<@UBOT> acl convert this", None)
+with_acl = seen["args"][seen["args"].index("--append-system-prompt") + 1]
+bot2.ask_channel("<@UBOT> hello", None)
+without = seen["args"][seen["args"].index("--append-system-prompt") + 1]
+pathlib.Path.read_text = orig_read
+check("channel mode: ACL rules in the system prompt only when asked, still no tools",
+      "One claim per sentence." in with_acl and "One claim per sentence." not in without
+      and seen["args"][seen["args"].index("--tools") + 1] == "")
 sys.exit(1 if fails else 0)

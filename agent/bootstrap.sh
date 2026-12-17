@@ -18,6 +18,8 @@ if [ ! -s "$HOME/.khive/receipt.key" ]; then
   ( umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > "$HOME/.khive/receipt.key" )
   echo "khive: made a memory receipt key"
 fi
+# Skills (ACL and friends) into ~/.claude/skills, where every claude -p here finds them.
+"${AGENT_HOME:-/opt/agent}/install-skills.sh" || echo "skills: install failed (the agent still runs, without them)"
 kkernel --version || { echo "kkernel missing"; ok=1; }
 claude --version || { echo "claude missing"; ok=1; }
 li --help >/dev/null 2>&1 || echo "lionagi (li) not available; subagents only"

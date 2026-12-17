@@ -32,6 +32,7 @@ CHANNEL_RATE, CHANNEL_WINDOW = 10, 600   # mentions per person per window, so no
 THREADS_MAX = 300                        # thread sessions remembered
 NOTIFY = "/opt/agent/notify.sh"
 CHAT_RULES = pathlib.Path("/opt/agent/chat.md")
+ACL_SKILL = pathlib.Path("/opt/agent/skills/acl/SKILL.md")
 TIMEOUT = int(os.environ.get("AGENT_CHAT_TIMEOUT", "600"))
 NEW = {"!new", "new chat"}        # Slack swallows unknown /commands, so /new can't reach the bot
 SEEN_MAX = 500                     # event ids remembered, so Slack's retries aren't answered twice
@@ -205,9 +206,26 @@ def thread_so_far(channel: str, thread_ts: str, upto: str) -> str:
     return "\n".join(lines[-15:])
 
 
+def acl_rules(text: str) -> str:
+    """The ACL skill's rules, for a channel message that mentions ACL. Channel mode has no tools, so it can't load
+    the skill itself; this hands it the rules in the system prompt instead. Empty when ACL isn't mentioned."""
+    if not re.search(r"\bacl\b", text, re.IGNORECASE):
+        return ""
+    try:
+        body = ACL_SKILL.read_text()
+    except OSError:
+        return ""
+    if body.startswith("---"):
+        body = body.split("---", 2)[-1]
+    return ("\n\n# ACL\n\nSomeone here mentioned ACL. If they want text in ACL, write it with these rules. You have no "
+            "tools here: you can't read the references or run the checker, so do the final check by reading.\n\n"
+            + body.strip())
+
+
 def ask_channel(text: str, session: str | None) -> tuple[str, str | None]:
-    """The channel agent: persona and channel rules, no tools, no MCP servers, no memory."""
-    system = (pathlib.Path("/opt/agent/persona.md").read_text() + "\n\n" + CHANNEL_RULES.read_text())
+    """The channel agent: persona and channel rules (plus the ACL rules when ACL comes up), no tools, no MCP
+    servers, no memory."""
+    system = (pathlib.Path("/opt/agent/persona.md").read_text() + "\n\n" + CHANNEL_RULES.read_text() + acl_rules(text))
     args = ["claude", "-p", text, "--append-system-prompt", system, "--tools", "", "--strict-mcp-config",
             "--output-format", "json"]
     if os.environ.get("AGENT_MODEL"):

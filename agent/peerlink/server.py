@@ -169,7 +169,12 @@ def build_app() -> Starlette:
         security_requirements=[SecurityRequirement(schemes={"bearer": StringList()})],
         skills=[AgentSkill(id="message", name="Message", tags=["chief-of-staff", "coordination"],
                            description=f"Send {NAME} a message: a question, a status request, or a coordination ask.",
-                           examples=["Hello, can we coordinate on something?"])],
+                           examples=["Hello, can we coordinate on something?"]),
+                AgentSkill(id="acl", name="ACL", tags=["acl", "handoff"],
+                           description=(f"{NAME} reads and writes ACL (AISP Common Language): plain, exact English with "
+                                        "labelled statements (REPORTED, ASSUMPTION, DECISION, MUST, QUESTION). Write "
+                                        "to it in ACL, or ask for an ACL handoff, and it answers in kind."),
+                           examples=["REPORTED (my owner): The demo moved to Friday. QUESTION: Can you send the deploy notes?"])],
     )
     engine = create_async_engine(f"sqlite+aiosqlite:///{common.DB}")
     store = DatabaseTaskStore(engine)
