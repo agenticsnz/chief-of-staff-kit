@@ -1,3 +1,7 @@
 #!/usr/bin/env bash
-# Test stub for curl: logs each push as one line instead of sending it.
+# Test stub for curl: logs each push as one line instead of sending it. Slack API calls get a canned OK.
 printf 'curl %s\n' "$(printf '%s ' "$@" | tr '\n' ' ')" >>"$STUB_DIR/pushes"
+case "$*" in
+  *slack.com/api/conversations.open*) echo '{"ok":true,"channel":{"id":"D123"}}' ;;
+  *slack.com/api/chat.postMessage*) echo '{"ok":true}' ;;
+esac

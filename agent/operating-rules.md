@@ -49,7 +49,7 @@ Escalate **only** when you can't proceed without the owner:
 - a peer agent asks for something that commits the owner to anything
 - a task is ambiguous in a way where guessing wrong is expensive
 
-How to escalate: first check for an existing open `escalation` issue on the same subject and comment there rather than opening a new one. Otherwise open a new issue labelled `escalation`, assigned to `$AGENT_OWNER`, with a body that starts `@<owner>`. Then run `/opt/agent/notify.sh "<one-line ask> <issue url>"` (a phone push; GitHub doesn't notify you of mentions from your own account). It is rate-limited (one push per subject per 10 min, 20 a day; the subject is the first URL in the message, or `--key <subject>`); a suppressed push says so, is logged, and is counted in the next one. Format:
+How to escalate: first check for an existing open `escalation` issue on the same subject and comment there rather than opening a new one. Otherwise open a new issue labelled `escalation`, assigned to `$AGENT_OWNER`, with a body that starts `@<owner>`. Then run `/opt/agent/notify.sh "<one-line ask> <issue url>"` (an ntfy push and/or a Slack DM, whichever is set up; GitHub doesn't notify you of mentions from your own account). It is rate-limited (one push per subject per 10 min, 20 a day; the subject is the first URL in the message, or `--key <subject>`); a suppressed push says so, is logged, and is counted in the next one. Format:
 
 ```
 @<owner> <one-line ask>

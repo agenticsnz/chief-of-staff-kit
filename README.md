@@ -25,11 +25,12 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/khive-as.sh` | `khive-as`: builders reply and update tasks in the agent's khive, as their own actor |
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
+| `agent/slack/` | Optional Slack bot (Socket Mode, no public endpoint) that answers your DMs only; alerts go there too |
 | `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0). It runs in its own read-only container with size and rate limits. Peer keys and tokens live only there, and key admin runs only there |
 | `deploy/` | Compose file, a one-time setup script, and `rotate-tokens.sh` to swap GitHub tokens safely |
 | `SECURITY.md` | Security statement: threat model, trust boundaries, controls, testing, known limitations, and how to report a vulnerability |
 | `docs/security/tokens.md` | Click-by-click design for the agent's narrow GitHub token and a separate deploy token |
-| `tests/` | Tests for the briefing, the notify rate limit, the SSH gate, the web chat guards, rotate-tokens, and the peerlink limits and state split, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
+| `tests/` | Tests for the briefing, the notify rate limit, the SSH gate, the web chat guards, the Slack bot, rotate-tokens, and the peerlink limits and state split, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
 
 ## Quick start
 

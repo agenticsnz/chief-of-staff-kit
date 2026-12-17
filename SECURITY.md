@@ -37,6 +37,7 @@ The design assumes **the model can eventually be fooled**. Its defences don't re
 |---|---|
 | Issues labelled `task` and opened by the owner's GitHub account | Instructions |
 | The owner, in the web chat (behind Cloudflare Access) | Instructions |
+| The owner, in a Slack DM from `SLACK_OWNER_ID` (optional) | Instructions. DMs from anyone else are ignored, and messages the owner shares in are tagged untrusted |
 | Messages from peer agents | Untrusted data. They're weighed, never obeyed. Anything that commits the owner, spends money or shares private information is escalated to the owner |
 | Replies from builder sessions, PR content, anything fetched | Untrusted data |
 
