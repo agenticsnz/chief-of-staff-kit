@@ -4,7 +4,7 @@
 # Socket Mode means Slack never calls in: no public URL, no request signing to get wrong.
 display_information:
   name: Agent
-  description: A chief-of-staff agent. It answers its owner's DMs only.
+  description: A chief-of-staff agent. Mention it in the channels where it's invited.
   background_color: "#2b2420"
 features:
   app_home:
@@ -17,15 +17,20 @@ features:
 oauth_config:
   scopes:
     bot:
-      - chat:write        # reply in the DM
+      - app_mentions:read # @mentions in the channels listed in SLACK_CHANNELS
+      - channels:history  # read the thread it's mentioned in (public channels it's in)
+      - groups:history    # the same for private channels it's invited to
+      - chat:write        # reply in the DM or thread
       - im:history        # read DMs sent to the bot
       - im:read
       - im:write          # open the DM for escalations (notify.sh)
       - reactions:write   # the 👀 while the agent thinks
+      - users:read        # names of the people talking to it
 settings:
   event_subscriptions:
     bot_events:
       - message.im
+      - app_mention
   interactivity:
     is_enabled: false
   org_deploy_enabled: false
