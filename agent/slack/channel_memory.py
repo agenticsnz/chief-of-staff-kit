@@ -39,12 +39,12 @@ def khive(channel: str, verb: str, **args):
     """Run one khive verb in this channel's namespace and return its result. Arguments go as JSON, so text from
     Slack can't become khive operations. kkernel gets a bare environment: no tokens, no receipt key, no daemon."""
     ns = namespace(channel)
-    DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), "KHIVE_NO_DAEMON": "1",
            "KHIVE_PACKS": "kg,memory", "KHIVE_RECEIPT_KEY_FILE": "/dev/null"}
     cmd = ["kkernel", "exec", "--db", str(DB), "--namespace", ns, "--actor", ns, "--presentation", "agent",
            "--log", "error", json.dumps([{"tool": verb, "args": args}])]
     try:
+        DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         p = subprocess.run(cmd, cwd=DB.parent, env=env, capture_output=True, text=True, timeout=30)
         out = json.loads(p.stdout.strip().splitlines()[-1])["results"][0]
     except (OSError, subprocess.TimeoutExpired, ValueError, LookupError, TypeError) as ex:
@@ -68,6 +68,14 @@ def recall(channel: str, query: str, limit: int = 6) -> str:
         hits = hits.get("results") or []
     return "\n".join(f"- {json.dumps(h['content'], ensure_ascii=False)} [{str(h.get('created_at'))[:10]}, {source(h.get('properties') or {})}, "
                      f"id {h['full_id']}]" for h in hits)
+
+
+def from_owner(channel: str) -> str:
+    """Everything the owner told the agent to do in this channel, oldest first: it always applies, not only when it matches."""
+    found = khive(channel, "list", kind="memory", limit=200)
+    rows = [r for r in found.get("items", []) if (r.get("properties") or {}).get("from_owner") is True]
+    return "\n".join(f"- {r['content']} [{str(r.get('created_at'))[:10]}, id {r['full_id']}]"
+                     for r in sorted(rows, key=lambda r: str(r.get("created_at"))))
 
 
 def remember(channel: str, content: str, answering: str, from_owner: bool = False) -> str:
