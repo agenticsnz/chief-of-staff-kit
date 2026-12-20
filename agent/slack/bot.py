@@ -31,6 +31,9 @@ import time
 
 import channel_memory
 
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for chats.py
+import chats  # noqa: E402
+
 STATE = pathlib.Path(os.environ.get("AGENT_STATE", "/home/node/.agent")) / "slack.json"
 OWNER = os.environ.get("SLACK_OWNER_ID", "")
 CHANNELS = {c.strip() for c in os.environ.get("SLACK_CHANNELS", "").replace(",", " ").split() if c.strip()}
@@ -168,19 +171,22 @@ def handle(payload: dict, s: dict) -> None:
     if text.lower() in NEW:
         s.pop("session", None)
         save(s)
+        chats.fresh("slack-dm")
         post(channel, "Fresh page. What's up?")
         return
+    own = text
     for origin, body in shared(e):
         text += ("\n\n" if text else "") + FORWARD_NOTE.format(origin=origin, text=body)
     if not text:
         return
     react(channel, ts, True)
     try:
-        reply, session = ask_agent(text, s.get("session"))
+        reply, session = ask_agent(chats.catch_up("slack-dm") + text, s.get("session"))
     finally:
         react(channel, ts, False)
     s["session"] = session
     save(s)
+    chats.record("slack-dm", own or "(shared a message from someone else)", reply)
     post(channel, reply)
 
 

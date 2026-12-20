@@ -14,7 +14,7 @@ jobs:
           jq . agent/mcp.json >/dev/null
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" deploy/compose.yaml deploy/slack-manifest.yaml
       - name: python syntax
-        run: python3 -m py_compile agent/peerlink/*.py agent/webchat/*.py agent/slack/*.py tests/*.py
+        run: python3 -m py_compile agent/*.py agent/peerlink/*.py agent/webchat/*.py agent/slack/*.py tests/*.py
       - name: tick, notify, gate, rotate-tokens and skills tests
         run: |
           tests/tick_test.sh
@@ -29,6 +29,7 @@ jobs:
           /tmp/venv/bin/python tests/webchat_test.py
           /tmp/venv/bin/python tests/slack_test.py
           /tmp/venv/bin/python tests/channel_memory_test.py
+          /tmp/venv/bin/python tests/chats_test.py
           /tmp/venv/bin/python tests/test_peerlink_guard.py
           /tmp/venv/bin/python tests/test_peerlink_split.py
       - name: hadolint

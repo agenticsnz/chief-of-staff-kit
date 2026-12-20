@@ -67,6 +67,23 @@ check("POST, no Origin, Sec-Fetch-Site same-origin: 200", send({**A, "sec-fetch-
 check("POST, no Origin, Sec-Fetch-Site cross-site: 403", send({**A, "sec-fetch-site": "cross-site"}), 403)
 check("POST, foreign Origin wins over Sec-Fetch-Site: 403", send({**A, "origin": "https://evil.example", "sec-fetch-site": "same-origin"}), 403)
 
+seen, real_claude = [], srv.claude
+
+
+def spy(prompt, session, run):
+    seen.append(prompt)
+    return real_claude(prompt, session, run)
+
+
+srv.claude = spy
+srv.chats.record("slack-dm", "talk to SAM", "Done.")
+r = c.post("/api/send", json={"text": "what did he say?"}, headers=GOOD)
+cid = json.loads(next(l for l in r.text.splitlines() if l.startswith("data:"))[5:])["id"]
+check("web chat starts with what was said in the Slack DM", "Slack DM, owner: talk to SAM" in seen[-1] and seen[-1].endswith("what did he say?"), True)
+check("and the DM will hear about web chat", "web chat, owner: what did he say?" in srv.chats.catch_up("slack-dm"), True)
+check("the stored conversation shows only what the owner typed", json.loads((srv.STATE / f"{cid}.json").read_text())["messages"][0]["text"], "what did he say?")
+c.delete(f"/api/conversations/{cid}", headers=GOOD)
+check("deleting a conversation removes it from the record", "what did he say?" in srv.chats.LOG.read_text(), False)
 r = c.post("/api/send", json={"text": "keep me"}, headers=GOOD)
 cid = json.loads(r.text.split("data: ", 1)[1].split("\n", 1)[0])["id"]
 dele = lambda h: c.delete(f"/api/conversations/{cid}", headers=h).status_code
