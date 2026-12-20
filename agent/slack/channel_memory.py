@@ -10,7 +10,8 @@ delete any record by id. This is the thin adapter over khive that leaves those o
 command line by bot.py, never chosen by the model.
 
 Run as `channel_memory.py <channel id> <who is being answered>`: a stdio MCP server, started by claude for one answer.
-bot.py also imports recall() to look things up before deciding whether to speak.
+bot.py also imports recall() to look things up before deciding whether to speak, and channels.py gives the full agent the same
+memory from the owner's DM. Nothing goes the other way.
 """
 import json
 import os
@@ -53,33 +54,40 @@ def khive(channel: str, verb: str, **args):
     return out.get("result")
 
 
+def source(props: dict) -> str:
+    """Where a fact came from. from_owner is set only by slack-channels, which the channel agent can't run."""
+    return "FROM THE OWNER, via a DM" if props.get("from_owner") is True else f"noted while answering {props.get('answering', 'someone')}"
+
+
 def recall(channel: str, query: str, limit: int = 6) -> str:
-    """Matching facts, best first, one per line; empty when there are none."""
+    """Matching facts, best first, one per line; empty when there are none. The text is quoted so it can't pass for
+    the source that follows it."""
     hits = khive(channel, "memory.recall", query=query[:1000], limit=limit,
                  fields=["full_id", "content", "created_at", "properties"])
     if isinstance(hits, dict):   # khive wraps the list when it is cut short or degraded
         hits = hits.get("results") or []
-    return "\n".join(f"- {h['content']} [{str(h.get('created_at'))[:10]}, noted while answering "
-                     f"{(h.get('properties') or {}).get('answering', 'someone')}, id {h['full_id']}]" for h in hits)
+    return "\n".join(f"- {json.dumps(h['content'], ensure_ascii=False)} [{str(h.get('created_at'))[:10]}, {source(h.get('properties') or {})}, "
+                     f"id {h['full_id']}]" for h in hits)
 
 
-def remember(channel: str, content: str, answering: str) -> str:
+def remember(channel: str, content: str, answering: str, from_owner: bool = False) -> str:
     content = " ".join(content.split())
     if not content:
         raise MemoryFailed("nothing to remember")
     if len(content) > FACT_MAX:
         raise MemoryFailed(f"too long: one fact, at most {FACT_MAX} characters")
-    return khive(channel, "memory.remember", content=content, properties={"answering": answering[:150]})["id"]
+    props = {"from_owner": True} if from_owner else {"answering": answering[:150]}
+    return khive(channel, "memory.remember", content=content, properties=props)["id"]
 
 
 def forget(channel: str, fact_id: str) -> None:
     """Soft-delete one fact, only if it's this channel's: khive looks ids up across namespaces."""
-    if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", fact_id):
-        raise MemoryFailed("give the full id, as recall shows it")
+    if not re.fullmatch(r"[0-9a-f]{8}((-[0-9a-f]{4}){3}-[0-9a-f]{12})?", fact_id):
+        raise MemoryFailed("give the id, as recall shows it")
     found = khive(channel, "get", id=fact_id)
     if found.get("namespace") != namespace(channel) or found.get("kind") != "memory":
         raise MemoryFailed("no such fact here")
-    khive(channel, "delete", id=fact_id)
+    khive(channel, "delete", id=found["id"])
 
 
 def tool(name: str, description: str, arg: str, about: str) -> dict:
@@ -93,7 +101,7 @@ TOOLS = [
          "content", f"One self-contained fact, with names and absolute dates. At most {FACT_MAX} characters."),
     tool("recall", "Search what you remember from this Slack channel.", "query", "What to look for, in plain words."),
     tool("forget", "Delete one remembered fact: it's wrong, out of date, or someone asked you to forget it.",
-         "id", "The fact's full id, as recall shows it."),
+         "id", "The fact's id, as recall shows it."),
 ]
 
 

@@ -51,7 +51,8 @@ RUN git init -q /tmp/skills \
  && cp -R /tmp/skills/skills/acl /opt/agent/skills/acl \
  && rm -rf /opt/agent/skills/acl/evals /tmp/skills
 RUN printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/peerlink/cli.py "$@"\n' > /usr/local/bin/peerlink \
- && chmod 755 /usr/local/bin/peerlink \
+ && printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/slack/channels.py "$@"\n' > /usr/local/bin/slack-channels \
+ && chmod 755 /usr/local/bin/peerlink /usr/local/bin/slack-channels \
  && ln -s /opt/agent/boss.sh /usr/local/bin/boss \
  && ln -s /opt/agent/khive-as.sh /usr/local/bin/khive-as \
  && ln -s /opt/agent/kkernel.sh /usr/local/bin/kkernel

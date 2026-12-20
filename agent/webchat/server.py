@@ -271,7 +271,8 @@ async def claude(prompt: str, session: str | None, run: dict):
     if os.environ.get("AGENT_MODEL"):
         args += ["--model", os.environ["AGENT_MODEL"]]
     if session:
-        args += ["--resume", session]
+        # snapshot off: otherwise a resumed session keeps the rules it started with and ignores later changes
+        args += ["--resume", session, "--system-prompt-snapshot", "off"]
     proc = await asyncio.create_subprocess_exec(*args, cwd=WORK, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.PIPE, limit=16 * 1024 * 1024)
     errors = asyncio.create_task(proc.stderr.read())
