@@ -12,6 +12,7 @@ import os
 import pathlib
 import re
 import secrets
+import sys
 import time
 
 import jwt
@@ -20,6 +21,9 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for chats.py
+import chats  # noqa: E402
 
 TEAM = os.environ.get("AGENT_CHAT_ACCESS_TEAM", "")         # Zero Trust team name (<team>.cloudflareaccess.com)
 AUD = os.environ.get("AGENT_CHAT_ACCESS_AUD", "")            # the Access application's AUD tag
@@ -154,6 +158,7 @@ async def delete_conv(r: Request):
                     if re.fullmatch(r"[0-9a-f]{24}\.(png|jpg|gif|webp)", img):
                         (IMGS / img).unlink(missing_ok=True)
         path.unlink(missing_ok=True)
+        chats.forget(f"web:{r.path_params['cid']}")
     except ValueError:
         pass
     return JSONResponse({"ok": True})
@@ -222,17 +227,18 @@ async def send(r: Request):
         async with lock:
             yield sse("conv", {"id": cid, "title": conv["title"]})
             run = {"reply": "", "tools": {}, "deadline": time.time() + TIMEOUT}
-            old = conv.get("session")
+            old, place = conv.get("session"), f"web:{cid}"
+            elsewhere = chats.catch_up(place)
             if not old and len(conv["messages"]) > 1:   # an earlier fallback also failed: seed from history
-                prompt_now = recap(conv["messages"][:-1]) + prompt
+                prompt_now = recap(conv["messages"][:-1]) + elsewhere + prompt
             else:
-                prompt_now = prompt
+                prompt_now = elsewhere + prompt
             async for chunk in claude(prompt_now, old, run):
                 yield chunk
             if old and run["failed"]:
                 # The session is gone (new image, pruned): start fresh, seeded with the stored history.
                 print(f"webchat: resume of {old} failed ({run['why']}); starting a fresh session", flush=True)
-                async for chunk in claude(recap(conv["messages"][:-1]) + prompt, None, run):
+                async for chunk in claude(recap(conv["messages"][:-1]) + elsewhere + prompt, None, run):
                     yield chunk
             conv.update(session=run["session"] if run["got"] else old, updated=time.time())
             msg = {"role": "agent", "text": run["reply"].strip() or "(no reply)", "at": time.time()}
@@ -240,6 +246,7 @@ async def send(r: Request):
                 msg["tools"] = list(run["tools"].values())[:TOOLS_KEEP]
             conv["messages"].append(msg)
             save_conv(conv)
+            chats.record(place, text, msg["text"])
             yield sse("done", {})
 
     return StreamingResponse(stream(), media_type="text/event-stream",
