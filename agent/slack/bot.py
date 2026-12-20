@@ -120,7 +120,8 @@ def ask_agent(text: str, session: str | None) -> tuple[str, str | None]:
     if os.environ.get("AGENT_MODEL"):
         args += ["--model", os.environ["AGENT_MODEL"]]
     if session:
-        args += ["--resume", session]
+        # snapshot off: otherwise a resumed session keeps the rules it started with and ignores later changes
+        args += ["--resume", session, "--system-prompt-snapshot", "off"]
     try:
         p = subprocess.run(args, cwd="/work", capture_output=True, text=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:

@@ -245,4 +245,58 @@ pathlib.Path.read_text = orig_read
 check("channel mode: ACL rules in the system prompt only when asked, still no tools",
       "One claim per sentence." in with_acl and "One claim per sentence." not in without
       and seen["args"][seen["args"].index("--tools") + 1] == "")
+
+pathlib.Path.read_text = lambda self, *a, **k: "rules" if str(self).startswith("/opt/agent/") else orig_read(self, *a, **k)
+bot2.ask_agent("hi", "s9")
+pathlib.Path.read_text = orig_read
+a = seen["args"]
+check("a resumed DM uses the current rules, not the ones it started with", a[a.index("--resume") + 1] == "s9"
+      and a[a.index("--system-prompt-snapshot") + 1] == "off")
+
+# slack-channels: the full agent's read-only view of its channels
+import channels as sc  # noqa: E402
+
+
+class ReadWeb(FakeWeb):   # has only read methods, so any attempt to post would fail
+    def conversations_info(self, channel):
+        raise RuntimeError("missing_scope")
+
+    def conversations_history(self, channel, limit):
+        return {"messages": [{"user": "UMAL", "text": "top", "ts": "40.0", "reply_count": 2, "reply_users": ["USAM", "UBOT"],
+                              "latest_reply": "42.0"}, {"user": "UOWNER", "text": "older", "ts": "39.0"}]}
+
+    def conversations_replies(self, channel, ts, limit, cursor=None):
+        if not cursor:
+            return {"messages": [{"user": "UMAL", "text": "top", "ts": ts}], "response_metadata": {"next_cursor": "p2"}}
+        return {"messages": [{"user": "USAM", "bot_id": "B2", "text": "beep", "ts": "41.0"}, {"user": "UBOT", "bot_id": "B1", "text": "hoot", "ts": "42.0"}]}
+
+
+def refused(*args):
+    try:
+        sc.run(list(args))
+    except SystemExit:
+        return True
+    return False
+
+
+sc.bot.web, sc.bot.ME, sc.bot.OWNER = ReadWeb(), "UBOT", "UOWNER"
+out = sc.run([])
+check("slack-channels lists every allowed channel under an untrusted header", "UNTRUSTED" in out.splitlines()[0]
+      and "== C1," in out and "== C2," in out and out.index("older") < out.index("top"))
+check("it shows threads with their id and who's in them", "thread 40.0: 2 replies" in out and "you" in out)
+check("The owner is marked by Slack ID", "Owner (<@UOWNER>, owner): older" in out and "Mallory (<@UMAL>): top" in out)
+out = sc.run(["thread", "C1", "40.0"])
+check("a thread is read to the end, with bots and the agent marked", "3 messages" in out and "(<@USAM>, bot): beep" in out and "you: hoot" in out)
+sc.channel_memory.recall = lambda channel, query, limit: f"{channel}/{query}"
+check("channel memory can be searched", sc.run(["memory", "C1", "meetup", "venue"]).endswith("C1/meetup venue")
+      and "C1/x" in sc.run(["memory", "all", "x"]) and "C2/x" in sc.run(["memory", "all", "x"]))
+wrote = []
+sc.channel_memory.remember = lambda *a, **k: (wrote.append((a, k)), "abc")[1]
+sc.channel_memory.forget = lambda *a: wrote.append(a)
+sc.run(["remember", "C1", "point", "people to the canvas"])
+sc.run(["forget", "C1", "some-id"])
+check("the full agent can add to channel memory, marked as from the owner, and forget", wrote == [
+    (("C1", "point people to the canvas", ""), {"from_owner": True}), ("C1", "some-id")])
+check("other channels and odd commands are refused", refused("thread", "C9", "1.0") and refused("memory", "C9", "x")
+      and refused("post", "C1", "hi") and refused("remember", "all", "x") and refused("remember", "C9", "x") and refused("thread", "C1"))
 sys.exit(1 if fails else 0)
