@@ -25,7 +25,7 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/khive-as.sh` | `khive-as`: builders reply and update tasks in the agent's khive, as their own actor |
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
-| `agent/slack/` | Optional Slack bot (Socket Mode, no public endpoint): the full agent in your DMs, a tool-less agent for anyone in channels you pick; alerts go to your DM |
+| `agent/slack/` | Optional Slack bot (Socket Mode, no public endpoint): the full agent in your DMs, a memory-only agent for anyone in channels you pick; alerts go to your DM |
 | `agent/install-skills.sh` | Copies the skills baked into the image (ACL to start with) into Claude Code's skills folder at each start |
 | `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0). It runs in its own read-only container with size and rate limits. Peer keys and tokens live only there, and key admin runs only there |
 | `deploy/` | Compose file, a one-time setup script, and `rotate-tokens.sh` to swap GitHub tokens safely |
