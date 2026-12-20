@@ -28,6 +28,7 @@ jobs:
           /tmp/venv/bin/pip install -q starlette==1.10.0 httpx==0.29.0 "pyjwt[crypto]==2.15.1" cryptography==51.0.1 uvicorn==0.55.0 slack_sdk==3.52.0
           /tmp/venv/bin/python tests/webchat_test.py
           /tmp/venv/bin/python tests/slack_test.py
+          /tmp/venv/bin/python tests/channel_memory_test.py
           /tmp/venv/bin/python tests/test_peerlink_guard.py
           /tmp/venv/bin/python tests/test_peerlink_split.py
       - name: hadolint
