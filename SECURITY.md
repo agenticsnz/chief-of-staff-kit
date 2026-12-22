@@ -79,7 +79,8 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
   - Refusals to peers are generic and reveal no internal names.
   - Memories of incidents are stored as summaries, not as the attacker's text.
   - Notifications are rate-limited per subject and per day.
-- **Builder identity.** Builders reply through `khive-as` under their own actor name, which can't be the agent's.
+- **Builder identity.** Builders reply through `khive-as` under their own actor name, which can't be the agent's. It accepts only messages and that builder's own tasks, parses them itself, and gives khive a rewritten copy, so a compromised builder can't read, change or delete the agent's memory.
+- **Memory by place.** khive isolates by database, not by namespace: within one database any record can be read or deleted by id. So each Slack channel has a database of its own, chosen by code and never by the model. The owner's instructions for a channel sit in another, which the channel's tools can't reach.
 
 ### The web chat
 

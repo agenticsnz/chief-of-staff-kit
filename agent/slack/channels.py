@@ -4,7 +4,7 @@
   slack-channels thread <channel> <id>  one thread in full
   slack-channels say <channel> <id|new> <text>   post as the agent, in a thread or as a new message (- reads stdin)
   slack-channels memory <channel|all> <words>    what the channel agent remembers about something
-  slack-channels remember <channel> <fact>       store a fact there, marked as from the owner
+  slack-channels remember <channel> <fact>       tell the agent how to behave there; it always applies
   slack-channels forget <channel> <fact id>      delete one
 
 To people, this is one agent. Underneath, the DM and the channels are separate sessions, and this is what joins them
@@ -17,7 +17,7 @@ import sys
 import time
 
 import bot
-import channel_memory
+import place_memory
 
 OUT_MAX = 40000   # characters printed, newest kept
 SAY_MAX = 3500    # one Slack message
@@ -87,6 +87,20 @@ def say(channel: str, ts: str, text: str) -> str:
     return f"Posted in {name(channel)}."
 
 
+def memory(channel: str, words: str) -> str:
+    """What's remembered there: The owner's instructions first, then what members said."""
+    a = bot.stores(channel)
+    return "\n".join(filter(None, (place_memory.recall(s, words, 20) for s in (a.orders, a.own))))
+
+
+def forget(channel: str, fact_id: str) -> None:
+    a = bot.stores(channel)
+    try:
+        place_memory.forget(a.own, fact_id)
+    except place_memory.MemoryFailed:
+        place_memory.forget(a.orders, fact_id)
+
+
 def run(args: list[str]) -> str:
     if args and (len(args) < 3 or args[0] not in ("thread", "say", "memory", "remember", "forget")):
         raise SystemExit(USAGE)
@@ -101,12 +115,12 @@ def run(args: list[str]) -> str:
     elif args[0] == "say":
         return say(args[1], args[2], sys.stdin.read() if args[3:] == ["-"] else " ".join(args[3:]))
     elif args[0] == "remember":
-        return f"Remembered in {args[1]}, id {channel_memory.remember(args[1], ' '.join(args[2:]), '', from_owner=True)}"
+        return f"Remembered in {args[1]}, id {place_memory.remember(bot.stores(args[1]).orders, ' '.join(args[2:]), from_owner=True)}"
     elif args[0] == "forget":
-        channel_memory.forget(args[1], args[2])
+        forget(args[1], args[2])
         return f"Forgotten in {args[1]}"
     else:
-        found = [(c, channel_memory.recall(c, " ".join(args[2:]), 20)) for c in (sorted(bot.CHANNELS) if args[1] == "all" else [args[1]])]
+        found = [(c, memory(c, " ".join(args[2:]))) for c in (sorted(bot.CHANNELS) if args[1] == "all" else [args[1]])]
         body = "\n".join(f"== remembered in {name(c)}\n{facts}" for c, facts in found if facts) or "Nothing remembered about that."
     if len(body) > OUT_MAX:
         body = "[cut: only the newest part is shown]\n" + body[-OUT_MAX:]
@@ -116,10 +130,8 @@ def run(args: list[str]) -> str:
 def main() -> None:
     if not os.environ.get("SLACK_BOT_TOKEN"):
         raise SystemExit("Slack isn't set up (no SLACK_BOT_TOKEN)")
-    from slack_sdk import WebClient
-    bot.web = WebClient(token=os.environ["SLACK_BOT_TOKEN"])
     try:
-        bot.ME = bot.web.auth_test()["user_id"]
+        bot.connect()
         print(run(sys.argv[1:]))
     except Exception as ex:
         raise SystemExit(f"slack-channels failed: {type(ex).__name__}: {str(ex)[:300]}") from None

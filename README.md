@@ -22,7 +22,8 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/operating-rules.md` | Trust model, escalation, hard limits. Change carefully |
 | `agent/boss.sh` | `boss`: how the agent dispatches work to Claude Code sessions on your builder machines: brief over khive comm, nudge over SSH, and `boss peek` at their recent replies |
 | `agent/agent-gate.sh` | The forced command for the agent's SSH key on each builder: allows only the `boss` relay and `peek` (a session's recent replies, filtered and redacted), refuses everything else, logs each call |
-| `agent/khive-as.sh` | `khive-as`: builders reply and update tasks in the agent's khive, as their own actor |
+| `agent/khive-as.sh`, `agent/khive_ops.py` | `khive-as`: builders send messages and update their own tasks in the agent's khive, as their own actor, and nothing else |
+| `agent/places.py`, `agent/place_memory.py` | Memory for people other than you: one policy decides which stores a place may use, and each store is a khive database of its own |
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |
 | `agent/webchat/` | A Claude-style chat page for talking to your agent, behind Cloudflare Access |
 | `agent/slack/` | Optional Slack bot (Socket Mode, no public endpoint): the full agent in your DMs, a memory-only agent for anyone in channels you pick; alerts go to your DM |

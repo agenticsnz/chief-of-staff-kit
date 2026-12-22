@@ -6,8 +6,8 @@ Socket Mode: the bot opens an outbound websocket to Slack, so there is no public
   session resumed until `!new`. Messages the owner shares into the DM from someone else are tagged untrusted.
   DMs from anyone else are ignored.
 - The channels listed in SLACK_CHANNELS (channel IDs), for anyone: the channel agent. It has the persona and
-  channel.md, and its only tools are remember, recall and forget on a memory of its own (channel_memory.py: khive,
-  in a separate database, one namespace per channel), so a member can't make it act, read the owner's repos or
+  channel.md, and its only tools are remember, recall and forget on a memory of its own (place_memory.py: khive,
+  in a database per channel, which places.py picks), so a member can't make it act, read the owner's repos or
   memory, or leak what it can't see. It reads every message there. An @mention always gets an answer; for anything else a
   small model (judge) decides whether the message is addressed to the agent or the agent has something useful to add,
   and otherwise it stays quiet. Another bot gets an answer only when it @mentions the agent, and only BOT_TURNS times
@@ -29,11 +29,11 @@ import subprocess
 import sys
 import time
 
-import channel_memory
-
-sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for chats.py and fenced.py
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for the modules shared with other front ends
 import chats  # noqa: E402
 import fenced  # noqa: E402
+import place_memory  # noqa: E402
+import places  # noqa: E402
 
 STATE = pathlib.Path(os.environ.get("AGENT_STATE", "/home/node/.agent")) / "slack.json"
 OWNER = os.environ.get("SLACK_OWNER_ID", "")
@@ -54,7 +54,8 @@ TIMEOUT = int(os.environ.get("AGENT_CHAT_TIMEOUT", "600"))
 NEW = {"!new", "new chat"}        # Slack swallows unknown /commands, so /new can't reach the bot
 SEEN_MAX = 500                     # event ids remembered, so Slack's retries aren't answered twice
 web = None                         # slack_sdk WebClient, made in main()
-ME, NAME = "", "the agent"          # the bot's own user ID and Slack name, set in main()
+ME, NAME = "", "the agent"          # the bot's own user ID and Slack name, set by connect()
+TEAM = ""                          # and its workspace's ID
 
 
 def log(*a):
@@ -275,15 +276,39 @@ def chat_so_far(channel: str, thread: str, ts: str) -> str:
     return out
 
 
-def remembered(channel: str, text: str) -> str:
-    """What the agent remembers here, as context: everything the owner told it to do in this channel, and facts about the
-    message. Looked up before the judge, so it can speak up when it knows the answer. Empty when there's nothing, or
-    memory is down: it can still answer without."""
+_move_failed: dict[str, float] = {}
+
+
+def stores(channel: str) -> places.Access:
+    """The memory this channel may use. Raises Refused or MemoryFailed."""
+    access = places.access(places.Place("slack", TEAM.lower(), channel.lower(), "group"))
+    # In older versions every channel shared one database, with the owner's instructions among the facts. Move them out the
+    # first time a channel is used. Nothing is remembered or recalled there until that has worked. The old database stays.
+    if time.time() - _move_failed.get(channel, 0) < 600:
+        raise place_memory.MemoryFailed("this channel's facts haven't moved yet")
     try:
-        orders, facts = channel_memory.from_owner(channel), channel_memory.recall(channel, text)
-    except channel_memory.MemoryFailed as ex:
+        place_memory.move_in(place_memory.ROOT.parent / "slack/khive.db", f"slack-{channel.lower()}",
+                             lambda props: access.orders if props.get("from_owner") is True else access.own)
+    except place_memory.MemoryFailed:
+        _move_failed[channel] = time.time()
+        raise
+    return access
+
+
+def lookup(channel: str, find) -> str:
+    """find(stores), or nothing when memory is down: The agent can still answer without."""
+    try:
+        return find(stores(channel))
+    except (place_memory.MemoryFailed, places.Refused) as ex:
         log("channel memory failed:", ex)
         return ""
+
+
+def remembered(channel: str, text: str) -> str:
+    """What the agent remembers here, as context: everything the owner told it to do in this channel, and facts about the
+    message. Looked up before the judge, so it can speak up when it knows the answer."""
+    orders = lookup(channel, lambda a: place_memory.orders(a.orders))
+    facts = lookup(channel, lambda a: place_memory.recall(a.own, text))
     return (OWNER_NOTE.format(text=orders) if orders else "") + (MEMORY_NOTE.format(text=facts) if facts else "")
 
 
@@ -348,9 +373,9 @@ def ask_channel(text: str, channel: str, who: str) -> str | None:
     its only tools. None when it fails."""
     system = (pathlib.Path("/opt/agent/persona.md").read_text() + "\n\n" + CHANNEL_RULES.read_text() + acl_rules(text))
     model = ["--model", os.environ["AGENT_MODEL"]] if os.environ.get("AGENT_MODEL") else []
-    mcp = {"mcpServers": {"memory": {"command": sys.executable, "args": [channel_memory.__file__, channel, who]}}}
-    return claude_no_tools(text, "--append-system-prompt", system, *model, "--mcp-config", json.dumps(mcp),
-                           "--allowedTools", "mcp__memory__remember,mcp__memory__recall,mcp__memory__forget", timeout=180)
+    mcp = lookup(channel, lambda a: place_memory.server(own=a.own, answering=who))
+    memory = ["--mcp-config", mcp, "--allowedTools", "mcp__memory__remember,mcp__memory__recall,mcp__memory__forget"] if mcp else []
+    return claude_no_tools(text, "--append-system-prompt", system, *model, *memory, timeout=180)
 
 
 split_for_owner = fenced.split_note
@@ -446,9 +471,16 @@ def handle_channel(e: dict, s: dict) -> None:
         tell_owner(note, channel, ts, name_of(user))
 
 
-def main() -> None:
-    global web, ME, NAME
+def connect() -> None:
+    """Sign in to Slack, and learn who and where the agent is there."""
+    global web, ME, NAME, TEAM
     from slack_sdk import WebClient
+    web = WebClient(token=os.environ["SLACK_BOT_TOKEN"])
+    me = web.auth_test()
+    ME, NAME, TEAM = me["user_id"], me.get("user") or NAME, me["team_id"]
+
+
+def main() -> None:
     from slack_sdk.socket_mode import SocketModeClient
     from slack_sdk.socket_mode.response import SocketModeResponse
 
@@ -456,9 +488,7 @@ def main() -> None:
         log("SLACK_OWNER_ID is not set, so nobody would get answers; not starting")
         time.sleep(600)
         return
-    web = WebClient(token=os.environ["SLACK_BOT_TOKEN"])
-    me = web.auth_test()
-    ME, NAME = me["user_id"], me.get("user") or NAME
+    connect()
     inbox: queue.Queue = queue.Queue()
 
     def on_request(client, req):
@@ -470,6 +500,7 @@ def main() -> None:
     sock.socket_mode_request_listeners.append(on_request)
     sock.connect()
     log(f"connected to Slack (Socket Mode); owner DMs, and {len(CHANNELS)} allowed channel(s)")
+    log(f"memory ready in {sum(bool(lookup(c, lambda a: a.own)) for c in CHANNELS)} of them")
     s = load()
     s.pop("threads", None)   # per-thread sessions, from before channel mode read the chat fresh each time
     down_since = None

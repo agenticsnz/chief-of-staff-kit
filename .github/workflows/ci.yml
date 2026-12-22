@@ -20,6 +20,7 @@ jobs:
           tests/tick_test.sh
           tests/notify_test.sh
           tests/gate_test.sh
+          tests/khive_as_test.sh
           tests/rotate_tokens_test.sh
           tests/skills_test.sh
           tests/khive_backup_test.sh
@@ -29,7 +30,8 @@ jobs:
           /tmp/venv/bin/pip install -q starlette==1.10.0 httpx==0.29.0 "pyjwt[crypto]==2.15.1" cryptography==51.0.1 uvicorn==0.55.0 slack_sdk==3.52.0
           /tmp/venv/bin/python tests/webchat_test.py
           /tmp/venv/bin/python tests/slack_test.py
-          /tmp/venv/bin/python tests/channel_memory_test.py
+          /tmp/venv/bin/python tests/places_test.py
+          /tmp/venv/bin/python tests/place_memory_test.py
           /tmp/venv/bin/python tests/chats_test.py
           /tmp/venv/bin/python tests/test_peerlink_guard.py
           /tmp/venv/bin/python tests/test_peerlink_split.py
