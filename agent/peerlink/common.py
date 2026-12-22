@@ -1,10 +1,10 @@
 """Shared state for peerlink: the agent's A2A front door. Plain files, in two places.
 
 EXCHANGE (STATE): AGENT_STATE/peerlink, shared by the brain and the peerlink container.
-  inbox/      peer messages waiting for the brain (server writes, brain reads)
+  inbox/      peer messages waiting for an answer (server writes, respond.py answers)
   outbox/     the brain's replies (brain writes, server delivers and removes)
   requests/   the brain's outbound messages (brain writes, server sends and removes)
-  results/    outbound task updates: sent, then the peer's answer (server writes, `peerlink check` consumes)
+  results/    outbound task updates: sent, then the peer's answer (server writes, respond.py consumes)
   peer-names.json   names of the peers we can message, nothing else (server writes)
   wake        touched by the server to wake the brain's loop
 
@@ -99,6 +99,61 @@ def locked():
         yield
     finally:
         os.close(fd)
+
+
+def take_results() -> list:
+    """Consume results/: rename first (atomic), so an update the server writes meanwhile is kept for next time."""
+    out = []
+    for f in sorted(RESULTS.glob("*.json")):
+        taken = f.with_name(f".taken-{os.getpid()}-{f.name}")
+        try:
+            f.rename(taken)
+        except OSError:
+            continue
+        r = load(taken)
+        taken.unlink(missing_ok=True)
+        if r:
+            out.append(r)
+    return out
+
+
+# What was said to and by each peer, one JSON line each. The brain's side only: the peerlink container can't see it.
+HISTORY = STATE.parent / "peer-history"
+HISTORY_MAX = 200             # lines kept per peer
+
+
+def history(peer: str) -> list:
+    if not valid_name(peer):
+        return []
+    try:
+        lines = (HISTORY / f"{peer}.jsonl").read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        with contextlib.suppress(ValueError):
+            out.append(json.loads(line))
+    return out
+
+
+def remember_text(peer: str, kind: str, text: str, ref: str, once: bool = False) -> None:
+    """Add a line to a peer's history. With once, only if that kind and ref aren't there yet."""
+    if not valid_name(peer):
+        return
+    rows = history(peer)
+    if once and any(r.get("kind") == kind and r.get("ref") == ref for r in rows):
+        return
+    HISTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
+    rows = (rows + [{"at": now(), "kind": kind, "ref": ref, "text": text}])[-HISTORY_MAX:]
+    fd, tmp = tempfile.mkstemp(dir=HISTORY, prefix=".tmp-")
+    with os.fdopen(fd, "w") as f:
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+    os.replace(tmp, HISTORY / f"{peer}.jsonl")
+
+
+def sent_text(peer: str, ref: str) -> str | None:
+    """The message the agent sent as this request, if it's still in the history."""
+    return next((r["text"] for r in reversed(history(peer)) if r.get("kind") == "sent" and r.get("ref") == ref), None)
 
 
 def key_hash(key: str) -> str:

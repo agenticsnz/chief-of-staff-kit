@@ -31,8 +31,9 @@ import time
 
 import channel_memory
 
-sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for chats.py
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for chats.py and fenced.py
 import chats  # noqa: E402
+import fenced  # noqa: E402
 
 STATE = pathlib.Path(os.environ.get("AGENT_STATE", "/home/node/.agent")) / "slack.json"
 OWNER = os.environ.get("SLACK_OWNER_ID", "")
@@ -331,18 +332,7 @@ def acl_rules(text: str) -> str:
 def claude_no_tools(text: str, *args: str, timeout: int) -> str | None:
     """One claude run with no built-in tools, no MCP servers but those in args, and no saved session. None when it
     fails."""
-    cmd = ["claude", "-p", text, *args, "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-           "--output-format", "json"]
-    try:
-        p = subprocess.run(cmd, cwd="/tmp", capture_output=True, text=True, timeout=timeout)
-        out = json.loads(p.stdout)
-    except (OSError, subprocess.TimeoutExpired, ValueError) as ex:
-        log("channel claude failed:", type(ex).__name__)
-        return None
-    if p.returncode != 0 or out.get("is_error"):
-        log("channel claude failed: exit", p.returncode)
-        return None
-    return out.get("result") or None
+    return fenced.run(text, *args, timeout=timeout, log=log)
 
 
 def judge(text: str) -> str:
@@ -363,13 +353,7 @@ def ask_channel(text: str, channel: str, who: str) -> str | None:
                            "--allowedTools", "mcp__memory__remember,mcp__memory__recall,mcp__memory__forget", timeout=180)
 
 
-def split_for_owner(reply: str) -> tuple[str, str | None]:
-    """Strip the FOR OWNER: line(s) from a channel reply; return (public reply, note for the owner)."""
-    keep, notes = [], []
-    for line in reply.splitlines():
-        (notes if line.strip().upper().startswith("FOR OWNER:") else keep).append(line)
-    note = " ".join(n.strip()[len("FOR OWNER:"):].strip() for n in notes)[:300]
-    return "\n".join(keep).strip(), note or None
+split_for_owner = fenced.split_note
 
 
 def is_pass(reply: str) -> bool:
