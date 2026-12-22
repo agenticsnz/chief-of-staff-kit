@@ -74,6 +74,8 @@ def thread(channel: str, ts: str) -> str:
 def say(channel: str, ts: str, text: str) -> str:
     if not text.strip() or len(text) > SAY_MAX:
         raise SystemExit(f"say something, in at most {SAY_MAX} characters")
+    if bot.is_pass(text):
+        raise SystemExit("PASS means saying nothing, so nothing was posted")
     if ts != "new" and not any(m["ts"] == ts for m in bot.web.conversations_replies(channel=channel, ts=ts, limit=1)["messages"]):
         raise SystemExit("no such thread")
     bot.post(channel, text, thread_ts=None if ts == "new" else ts)

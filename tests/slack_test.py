@@ -185,6 +185,19 @@ check("private channels too", outcome(said("agent?", channel="C2", ctype="group"
 verdict = "USEFUL"
 check("PASS posts nothing", outcome(said("hm"), "PASS") == (1, 1, 0) and outcome(said("hm"), "Pass.") == (1, 1, 0))
 bot._recent.clear()
+skips = ["PASS", " pass \n", "Pass.", "**PASS**", "`PASS`", "_pass_", "PASS!", "PASS - nothing to add here",
+         "PASS\n\nNothing new to add.", "Nothing new from me.\n\nPASS", "> PASS", "\"PASS\""]
+check("every form of PASS is a skip", all(bot.is_pass(r) for r in skips))
+check("and real replies aren't", not any(bot.is_pass(r) for r in ["Pass it on to them?", "I'll pass that on.", "Tests pass.",
+      "Use a passphrase.", "", "Here's a thought."]))
+check("PASS to an @mention posts nothing (a bare PASS once leaked)", all(outcome(mention("<@UBOT> hm", user=f"UP{i}"), r) == (0, 1, 0)
+      for i, r in enumerate(skips[:6])))
+k = len(posted)
+outcome(mention("<@UBOT> hm", user="UPN"), "PASS\nFOR OWNER: Bea wants a call")
+check("PASS with a note for the owner passes the note on but never posts PASS",
+      len(posted) == k + 1 and "PASS" not in posted[-1][1])
+bot._recent.clear()
+bot._recent.clear()
 verdict = "ADDRESSED"
 check("a failed answer nobody asked for posts nothing", outcome(said("hm"), None) == (1, 1, 0))
 check("a failed answer to an @mention says so", outcome(mention("<@UBOT> hm", user="UBEA"), None) == (0, 1, 1)
@@ -348,6 +361,8 @@ check("the full agent can speak in a thread or start one, and the bots get fresh
       and json.loads(sc.bot.SAID.read_text())["C1"] > 0)
 check("it can't speak elsewhere, in a missing thread, or say nothing", refused("say", "C9", "new", "x") and refused("say", "C1", "1.0", "x")
       and refused("say", "C1", "new", " ") and refused("say", "all", "new", "x") and len(out) == 2)
+check("and PASS is never posted from a DM either", refused("say", "C1", "new", "PASS") and refused("say", "C1", "new", "**pass.**")
+      and len(out) == 2)
 wrote = []
 sc.channel_memory.remember = lambda *a, **k: (wrote.append((a, k)), "abc")[1]
 sc.channel_memory.forget = lambda *a: wrote.append(a)
