@@ -69,6 +69,16 @@ docker compose -f deploy/compose.yaml build
 
 The first build compiles khive (~330 Rust crates): 5 to 10 minutes on an M-series Mac. There are no prebuilt binaries, so be patient. Later builds are cached.
 
+**khive follows its latest stable release.** It isn't pinned: each build looks up the newest version on crates.io that isn't yanked or a pre-release, installs it, and runs `tests/khive_smoke.py` against it. If a release breaks something the agent uses, the build fails and your running container stays as it is. The agent copies its khive databases to `~/.khive/backups/` (the newest 3 are kept) on the first start with a new version, because khive's migrations can't be undone.
+
+To pick up new releases without thinking about it, rebuild daily from cron on the box. It does nothing when there's no new release:
+
+```
+17 4 * * * cd /path/to/your-agent && docker compose -f deploy/compose.yaml up -d --build
+```
+
+To hold a version, build with `--build-arg KHIVE_VERSION=<version>`. How to go back is at the top of `agent/khive-backup.sh`.
+
 ### 4. Secrets
 
 You need two tokens. Put them in an env file outside the repo (`chmod 600`):
@@ -292,7 +302,7 @@ Each host fails on its own: one machine asleep doesn't stop the others listing. 
 - **An agent's SSH key is a shell unless you say otherwise.** Ours started as a plain `authorized_keys` line, so a prompt-injected agent could have run anything as the owner. It's now `restrict,from=,command=` to `agent-gate`. Checking `ssh -i old_key` with `-F config` fooled us once: ssh still offers the config's `IdentityFile`. Test an old key with `-F /dev/null`.
 - **A big inbox blanked the briefing.** Passing the briefing to `jq --argjson` and the prompt to `claude -p "<prompt>"` put it all on argv. Seven 20 KB peer messages (or one message of 20k emoji, which JSON-escapes to 12 bytes each) hit Linux's 128 KB per-argument limit: `jq: Argument list too long`, and the agent ran on an empty briefing without noticing. `tick.sh` now reads every input from files, sends the prompt on stdin, caps peer items (10, about 2 KB each, plus a `truncated` count) and reports any input that fails as `briefing_error`.
 - **Name untrusted text as untrusted.** Our first briefing called peer messages `trusted_inbox`. Fields holding outside text now end in `_untrusted`, and the rules say they're data, never instructions. A red team of 22 injection attempts didn't get through, but that was the prompt holding, not a control.
-- **Pin what you build from.** The Dockerfile pins base images by digest and Claude Code, uv, lionagi and the Python deps by version, and CI pins Actions by commit SHA. To bump one, change it deliberately and note it in the PR.
+- **Pin what you build from, or test it.** khive is the exception: it follows stable, and every image build tests it (step 3). The Dockerfile pins base images by digest and Claude Code, uv, lionagi and the Python deps by version, and CI pins Actions by commit SHA. To bump one, change it deliberately and note it in the PR.
 - **Prove memory works.** Our first end-to-end run looked perfect, and only the restart test showed khive had stored nothing. Test that a remembered fact survives `docker compose restart`.
 
 ## Proving it works
