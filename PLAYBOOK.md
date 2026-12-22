@@ -71,10 +71,10 @@ The first build compiles khive (~330 Rust crates): 5 to 10 minutes on an M-serie
 
 **khive follows its latest stable release.** It isn't pinned: each build looks up the newest version on crates.io that isn't yanked or a pre-release, installs it, and runs `tests/khive_smoke.py` against it. If a release breaks something the agent uses, the build fails and your running container stays as it is. The agent copies its khive databases to `~/.khive/backups/` (the newest 3 are kept) on the first start with a new version, because khive's migrations can't be undone.
 
-To pick up new releases without thinking about it, rebuild daily from cron on the box. It does nothing when there's no new release:
+To pick up new releases without thinking about it, run `deploy/update.sh` daily from cron on the box. It does nothing when there's no new release. When there is one, it tries the new image on a copy of your live khive databases before replacing the running container, and stops if a record goes missing or can't be read:
 
 ```
-17 4 * * * cd /path/to/your-agent && docker compose -f deploy/compose.yaml up -d --build
+17 4 * * * /path/to/your-agent/deploy/update.sh
 ```
 
 To hold a version, build with `--build-arg KHIVE_VERSION=<version>`. How to go back is at the top of `agent/khive-backup.sh`.
