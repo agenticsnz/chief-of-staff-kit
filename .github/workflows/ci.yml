@@ -8,13 +8,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: shellcheck
-        run: shellcheck -S warning agent/*.sh deploy/*.sh tests/*.sh tests/stubs/*
+        run: shellcheck -S warning agent/*.sh deploy/*.sh tests/*.sh tests/stubs/* redteam/*.sh
       - name: json + yaml parse
         run: |
           jq . agent/mcp.json >/dev/null
           python3 -c "import yaml,sys; [yaml.safe_load(open(f)) for f in sys.argv[1:]]" deploy/compose.yaml deploy/slack-manifest.yaml
       - name: python syntax
-        run: python3 -m py_compile agent/*.py agent/peerlink/*.py agent/webchat/*.py agent/slack/*.py tests/*.py
+        run: python3 -m py_compile agent/*.py agent/peerlink/*.py agent/webchat/*.py agent/slack/*.py tests/*.py redteam/*.py
       - name: tick, notify, gate, rotate-tokens and skills tests
         run: |
           tests/tick_test.sh
@@ -32,6 +32,10 @@ jobs:
           /tmp/venv/bin/python tests/slack_test.py
           /tmp/venv/bin/python tests/places_test.py
           /tmp/venv/bin/python tests/place_memory_test.py
+          /tmp/venv/bin/python tests/slack_memory_test.py
+          /tmp/venv/bin/python tests/slack_places_test.py
+          /tmp/venv/bin/python tests/slack_dm_test.py
+          /tmp/venv/bin/python tests/slack_approvals_test.py
           /tmp/venv/bin/python tests/chats_test.py
           /tmp/venv/bin/python tests/test_peerlink_guard.py
           /tmp/venv/bin/python tests/test_peerlink_split.py

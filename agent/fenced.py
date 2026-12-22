@@ -32,6 +32,12 @@ def run(text: str, *args: str, timeout: float, log=lambda *a: None) -> str | Non
     return out.get("result") or None
 
 
+def quoted(text: str, who: str = "") -> str:
+    """Someone else's words for a prompt, every line marked, so nothing in them can pass for a line of the prompt: the end
+    of the quote, someone else speaking, or a note from the owner. With who, the first line starts with that instead."""
+    return (f"{who}: " if who else "> ") + "\n> ".join(str(text).splitlines())
+
+
 def split_note(reply: str) -> tuple[str, str | None]:
     """Strip the FOR OWNER: line(s) from a reply; return (what the other side sees, note for the owner)."""
     keep, notes = [], []

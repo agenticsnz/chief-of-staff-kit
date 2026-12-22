@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
-# Test stub for kkernel: empty comm inbox and gtd.
-case "$*" in *pending-events*) exit 0 ;; esac
+# Test stub for kkernel: empty comm inbox and gtd on the agent's own database; anything with --db is a place's store.
+case "$*" in
+  *pending-events*) exit 0 ;;
+  *" --db "*) exec python3 "$(dirname "$0")/../fake_khive.py" "$@" ;;
+esac
 echo '{"results":[{"result":{"messages":[]}},{"result":{"tasks":[]}}]}'

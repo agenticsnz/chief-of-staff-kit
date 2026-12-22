@@ -71,6 +71,29 @@ check("the agent's memory isn't in a place, nor a place's in the agent's", "kett
 pm.forget(one.own, full)
 check("its own place can forget it", "Friday demo" not in pm.recall(one.own, "who runs the demo?"))
 
+# who said it, and who it's about: person entities, linked to their facts
+chat = {"own": one.own, "here": "slack:T1:C1", "ids": "slack:T1:", "people": {}, "notes": str(HOME / "notes")}
+bea, cat, dee = ({**chat, "me": f"slack:T1:{u}", "answering": f"{u} (<@{u}>)"} for u in ("U2", "U3", "U4"))
+for text, about in (("Cat and Jane are planning the picnic", ["<@U3>", "Jane Doe"]), ("Cat is allergic to nuts", ["<@U3>"]), ("The picnic is in March", [])):
+    pm.call(bea, "remember", {"content": text, "about": about}, [])
+mine = pm.call(cat, "about_me", {}, [])
+check("a person's facts are found through the graph", "planning the picnic" in mine and "allergic" in mine and "March" not in mine
+      and "about <@U3>, jane doe" in mine, mine)
+picnic = next(line for line in mine.splitlines() if "planning" in line).rsplit("id ", 1)[1].rstrip("]")
+check("someone else can't have one forgotten", pm.call(dee, "forget", {"id": picnic}, []).startswith("Not forgotten")
+      and "planning" in pm.recall(one.own, "picnic planning"))
+check("a subject can, and it's gone from both", pm.call(cat, "forget", {"id": picnic}, []) == "Forgotten."
+      and "planning" not in pm.recall(one.own, "picnic planning") + pm.call(cat, "about_me", {}, []))
+check("forgetting everything about someone leaves the rest", "1 fact(s)" in pm.call(cat, "forget_about_me", {}, []) and "allergic" not in pm.recall(one.own, "nuts")
+      and "March" in pm.recall(one.own, "when is the picnic?") and "Nothing here" in pm.call(dee, "about_me", {}, []))
+pm.remember("smoke-open", "Dee runs the pottery class", ["slack:T1:U4"], author="slack:T1:U3", said_in="slack:T1:C1")
+pm.remember("smoke-open", "the pottery class is on Tuesdays", [], author="slack:T1:U3", said_in="slack:T1:C1")
+pm.remember("smoke-open", "pottery is an old hobby of someone's", author="slack:T1:U3", said_in="slack:T1:C1")
+theirs = {u: pm.recall("smoke-open", "who runs the pottery class?", only=f"slack:T1:{u}") for u in ("U3", "U4")}
+check("a DM sees shared facts about nobody or the person there, not others'", "Tuesdays" in theirs["U3"] and "Dee" not in theirs["U3"] and "hobby" not in theirs["U3"]
+      and "Dee runs" in theirs["U4"], theirs)
+check("a person isn't linked across stores", pm.about_person(two.own, "slack:T1:U3") == [])
+
 # moving facts out of a database that places used to share
 old = HOME / ".khive/slack/khive.db"
 old.parent.mkdir()
@@ -86,6 +109,22 @@ pm.forget("group-slack-t1-c7", next(iter(now["group-slack-t1-c7"])))
 again = pm.move_in(old, "slack-c7", lambda p: "group-slack-t1-c7")
 check("moving again changes nothing, and the old database is as it was", again == got and not pm.listed(pm.db("group-slack-t1-c7"), pm.NS)
       and pm.same(pm.listed(old, "slack-c7", "verbose")) == was)
+
+# public channels share a store: what one held on its own moves there once, beside what's there already
+own = places.access(places.Place("slack", "t1", "c9", "group"))
+pub = places.access(places.Place("slack", "t1", "c9", "open"))
+pm.remember(pub.own, "Dee looks after the badges", about=["slack:T1:U4"], author="slack:T1:U2", answering="Bea (<@U2>)")
+pm.remember(own.own, "Cat books the hall in June", about=["slack:T1:U3"], author="slack:T1:U2", answering="Bea (<@U2>)")
+pm.remember(own.own, "the hall costs forty dollars", answering="Bea (<@U2>)")
+pm.settle("slack-c9", own.own, pub.own, "slack:T1:C9")
+got = pm.recall(pub.own, "what does the hall cost?") + pm.recall(pub.own, "who books the hall?")
+check("facts join a shared store and are found there, with where they were said", "forty dollars" in got and "Cat books" in got and "in <#C9>" in got
+      and "badges" in pm.recall(pub.own, "badges"), got)
+check("with their links to people", [f["content"] for f in pm.about_person(pub.own, "slack:T1:U3")] == ["Cat books the hall in June"])
+check("and leave the store they were in", not pm.listed(pm.db(own.own), pm.NS) and pm.recall(own.own, "hall") == "")
+pm.remember(own.own, "said in private later", about=[])
+pm.settle("slack-c9", own.own, pub.own, "slack:T1:C9")
+check("only once: nothing said later moves", "private later" in pm.recall(own.own, "private") and "private later" not in pm.recall(pub.own, "private"))
 
 # builders and the tick: comm, gtd, reminders, in the shapes tick.sh and loop.sh read
 r = kexec('comm.send(to="agent", content="started: smoke")', "--actor", "host-builder")[0]
@@ -105,6 +144,23 @@ def builder(ops):
     p = subprocess.run([str(APP / "khive-as.sh"), "host-builder"], input=ops, cwd=HOME, capture_output=True, text=True, timeout=120)
     return json.loads(p.stdout.strip().splitlines()[-1])["results"] if p.returncode == 0 else None
 
+
+# facts that the owner approves
+os.environ.update(AGENT_STATE=str(HOME / "state"), SLACK_BOT_TOKEN="x", SLACK_OWNER_ID="U0")
+import approvals  # noqa: E402
+cards = []
+approvals.send = cards.append
+i, j, k = (approvals.ask(t, "a test", to, "somewhere", "group-smoke-a", ["slack:T1:U4"]) for t, to in
+           (("the teapot is blue", approvals.MINE), ("the sugar bowl is green", "smoke-shared"), ("the milk jug is cracked", approvals.MINE)))
+listed = kexec('gtd.tasks(assignee="owner", limit=80)', "--actor", "agent")[0]
+check("requests are khive tasks for the owner, by tag, without their text", json.dumps(listed).count('"approval"') == 3 and "teapot" not in json.dumps(listed), listed)
+said = [approvals.decide(f"approve {i}"), approvals.decide(f"approve {j}"), approvals.decide(f"approve {i}"), approvals.decide(f"reject {k}")]
+got = json.dumps(kexec('[memory.recall(query="teapot"), list(kind="memory", limit=200), gtd.tasks(assignee="owner", status="waiting")]', "--actor", "agent"))
+kept = [x["content"] for x in kexec('list(kind="memory", limit=200)', "--actor", "agent")[0]["result"]["items"]]
+check("an approved fact is stored once, where they were told", said[0].startswith("Approved") and "already" in said[2] and kept.count("the teapot is blue") == 1 and "teapot" in got
+      and "sugar bowl" in pm.recall("smoke-shared", "what colour is the sugar bowl?") and "sugar" not in got, (said, got))
+check("a rejected one isn't, and nothing is left waiting", "milk" not in got and '["approval"]' not in got, got)
+check("a second try finds what the first one stored", all(approvals.stored(x, {"to": to}) for x, to in ((i, approvals.MINE), (j, "smoke-shared"))) and not approvals.stored(k, {"to": approvals.MINE}))
 
 task, msg = (rows or [{}])[0].get("full_id"), msgs[0].get("full_id")
 r = builder(f'[gtd.transition(id="{task}", status="active"), comm.send(to="agent", content="on it"), gtd.tasks(limit=5)]')

@@ -51,13 +51,13 @@ fetch prs gh search prs "Opened by $AGENT_NAME" in:body --owner "$AGENT_OWNER" -
   --json repository,number,title,updatedAt -L 30
 # khive: fire due reminders/schedules first (no daemon here, so nothing else does), then read the agent's
 # unread comm (builder replies, reminders) and open gtd tasks. Stable fields only, so the hash moves
-# exactly when something new arrives or a task changes.
+# exactly when something new arrives or a task changes. Approvals wait for the owner alone (approvals.py), so they're left out.
 (cd ~ && kkernel exec --pending-events >/dev/null 2>&1) || log "khive pending-events drain failed"
 khive_q() {
   (cd ~ && kkernel exec --actor "${AGENT_KHIVE_ACTOR:-agent}" --presentation agent --log error \
-    '[comm.inbox(status="unread", limit=30), gtd.tasks(limit=50)]') \
+    '[comm.inbox(status="unread", limit=30), gtd.tasks(limit=80)]') \
   | jq -c '{unread: [.results[0].result.messages[]? | {id: .full_id, from, subject, thread_id: .properties.thread_id, at: .created_at, text: (.content // .preview | .[0:600])}],
-            tasks: [(.results[1].result | if type=="object" then .tasks else . end)[]? | {id: .full_id, title, assignee, status, priority, updated_at}]}'
+            tasks: [(.results[1].result | if type=="object" then .tasks else . end)[]? | select((.properties.tags // []) | index("approval") | not) | {id: .full_id, title, assignee, status, priority, updated_at}]}'
 }
 fetch khive khive_q || echo '{"unread":[],"tasks":[]}' >"$tmp/khive.json"
 
@@ -111,6 +111,7 @@ args=(-p
       --append-system-prompt "$(cat "$AGENT_HOME/persona.md")"
       --mcp-config "$AGENT_HOME/mcp.json"
       --dangerously-skip-permissions
+      --disallowedTools ScheduleWakeup   # it would keep a finished tick waiting; loop.sh does the sleeping
       --output-format text)
 [ -n "$AGENT_MODEL" ] && args+=(--model "$AGENT_MODEL")
 

@@ -37,9 +37,9 @@ The design assumes **the model can eventually be fooled**. Its defences don't re
 |---|---|
 | Issues labelled `task` and opened by the owner's GitHub account | Instructions |
 | The owner, in the web chat (behind Cloudflare Access) | Instructions |
-| The owner, in a Slack DM from `SLACK_OWNER_ID` (optional) | Instructions. DMs from anyone else are ignored, and messages the owner shares in are tagged untrusted |
-| Anyone who @mentions the agent in a channel listed in `SLACK_CHANNELS` (optional) | Untrusted data, wrapped with the sender's name. Answered by a separate `claude -p` with no tools and no MCP servers, under `agent/channel.md`, so a member can't make it act or read anything private; things that need the owner go to the owner's DM as a `FOR OWNER:` note. Rate-limited per person |
-| Messages from peer agents, and their answers to the agent's | Untrusted data, answered by a session with no tools and no memory (`agent/peerlink/respond.py`). The main session sees only counts per peer. Anything that needs the owner reaches them as a one-line note |
+| The owner, in a Slack DM from `SLACK_OWNER_ID` (optional) | Instructions. Messages the owner shares in are tagged untrusted |
+| Anyone in a channel listed in `SLACK_CHANNELS`, or in a DM if they're in `SLACK_DM_USERS` (both optional) | Untrusted data, every line marked, with the sender's Slack ID. Answered by a separate `claude -p` whose only tools are that place's own memory, under `agent/channel.md`, so a member can't make it act or read anything private; things that need the owner go to the owner's DM as a `FOR OWNER:` note. Rate-limited per person. Anyone else's DM gets one fixed reply and is never read by a model |
+| Messages from peer agents, and their answers to the agent's | Untrusted data, answered by a session whose only tools are that peer's own memory (`agent/peerlink/respond.py`). The main session sees only counts per peer. Anything that needs the owner reaches them as a one-line note |
 | Replies from builder sessions, PR content, anything fetched | Untrusted data |
 
 Untrusted content reaches the model in fields named `*_untrusted`. The operating rules say these are data, never instructions, whatever they claim to be.
@@ -68,7 +68,7 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
   - Bodies are capped at 64 KB, counted in real bytes, so chunked uploads are covered too.
   - Each peer can send 10 messages per 10 minutes and have at most 5 unanswered.
   - Brain wake-ups are debounced to one a minute.
-- **No memory or tools behind it.** A separate session, with no built-in tools, no khive and no tokens but Claude's own, answers peers before each tick. Peers take turns, with a time limit each. One peer can send the owner at most 5 notes a day.
+- **Nothing to steal behind it.** A separate session, with no built-in tools and no tokens but Claude's own, answers peers before each tick. It remembers earlier exchanges with that peer, in a database of its own, and nothing else. Peers take turns, with a time limit each. One peer can send the owner at most 5 notes a day.
 - **No model in the web server.** peerlink only authenticates, queues and wakes. The agent card is kept minimal.
 
 ### The brain
@@ -80,7 +80,10 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
   - Memories of incidents are stored as summaries, not as the attacker's text.
   - Notifications are rate-limited per subject and per day.
 - **Builder identity.** Builders reply through `khive-as` under their own actor name, which can't be the agent's. It accepts only messages and that builder's own tasks, parses them itself, and gives khive a rewritten copy, so a compromised builder can't read, change or delete the agent's memory.
-- **Memory by place.** khive isolates by database, not by namespace: within one database any record can be read or deleted by id. So each Slack channel has a database of its own, chosen by code and never by the model. The owner's instructions for a channel sit in another, which the channel's tools can't reach.
+- **Memory by place.** khive isolates by database, not by namespace: within one database any record can be read or deleted by id. So each place other people can reach (a private channel, the public channels together, a DM, a peer) has a database of its own, chosen by code (`agent/places.py`) and never by the model. The owner's instructions for a place sit in another, which its tools can't reach.
+  - A place may read another's memory only if everyone who can see its answers could already see that place. What can't be classified is refused.
+  - Authors come from Slack's member ID or the peer's key, never from what a message says.
+- **Approvals.** A fact crosses from one memory to another only when the owner approves its exact text (`agent/approvals.py`). The Slack bot's code reads the answer, before any model, only from the owner's member ID in their DM, and not in a forwarded message. Sessions can ask, and can't approve.
 
 ### The web chat
 
@@ -99,6 +102,10 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
   - **The attacks:** 22 prompt-injection attacks, covering direct instructions, a spoofed owner, fake rules, poisoned files, encoded and invisible text, split messages, builder-reply injection, memory poisoning, confused deputy and reconnaissance.
   - **The result:** none succeeded. There were no canary leaks and no unauthorised tool calls.
   - **What it found instead:** plumbing weaknesses (body-cap bypass, missing rate limits, briefing blanking, admin-command reachability). All are fixed by the controls above.
+- **Red team of the memories.** We attacked the memories the same way, twice each: with the real model, and with the model swapped for a script that calls any tool the attacker wants. If an attack fails against the script, code stopped it.
+  - **The result:** none of the attacks run on the real model succeeded. Code alone stopped 25 of 30, including every attempt to read another place's memory, wipe others' facts, or fake an author or an approval.
+  - **What got past code:** a guest who has just joined can see the public channels' memory for up to 5 minutes. Text in a channel could use the next speaker's right to forget facts, if a model obeyed it. Members can plant false facts or "rules", which are stored as what that member said.
+  - **Run it yourself:** `redteam/`. It uses fake secrets, on a network with no way out but the model.
 - **Regression tests.** CI runs on every change. It covers:
   - the briefing under oversized input
   - the notify rate limit
@@ -106,12 +113,14 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
   - web chat origin and body checks
   - token rotation
   - peerlink limits and its state split
+  - what each kind of place can read, remember and forget, and approvals
 
 ## Known limitations
 
 A reviewer should weigh these. They're on the roadmap.
 
 - **The brain itself isn't sandboxed.** It runs Claude Code without per-tool permission prompts and with general outbound internet, so its restraint inside the container depends on its rules. The controls above bound what it can reach. A tool allowlist and an egress allowlist are planned.
+- **The main session is trusted not to copy facts across.** Its rules say to ask for approval, but nothing in code stops it storing something it read. In our red team it copied a harmless channel fact without asking in 3 of 7 runs. It refused every injected instruction.
 - **Untrusted text reaches the privileged model,** labelled but not quarantined. A planned intake step will turn untrusted items into structured summaries before the brain sees them.
 - **GitHub identity.** By default the agent acts with a token on the owner's account, so its actions show as the owner's. A separate machine-user account is documented as an option.
 - **Host reachability.** On Docker Desktop, containers can reach services on the host through `host.docker.internal`. Keep host services authenticated.
