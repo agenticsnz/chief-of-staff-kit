@@ -372,6 +372,17 @@ def split_for_owner(reply: str) -> tuple[str, str | None]:
     return "\n".join(keep).strip(), note or None
 
 
+def is_pass(reply: str) -> bool:
+    """Whether a channel reply is the model deciding to say nothing. PASS must never reach the channel, whatever
+    it's wrapped in: "pass.", "**PASS**", "PASS - nothing to add", or a PASS line before or after a few words."""
+    raw = [line for line in reply.splitlines() if re.sub(r"[\W_]+", "", line)]
+    if not raw:
+        return False
+    words = [re.sub(r"[\W_]+", " ", line).strip().lower() for line in raw]
+    return (words[0] == "pass" or words[-1] == "pass"
+            or bool(re.match(r"[\W_]*PASS\b", raw[0])))   # "PASS - nothing to add", but not "Pass it on to them?"
+
+
 def tell_owner(note: str, channel: str, ts: str, who: str) -> None:
     try:
         link = web.chat_getPermalink(channel=channel, message_ts=ts)["permalink"]
@@ -441,7 +452,9 @@ def handle_channel(e: dict, s: dict) -> None:
             post(channel, "That one got away from me. Try again in a bit.", thread_ts=thread)
         return
     reply, note = split_for_owner(reply)
-    if verdict != "MENTIONED" and (not reply and not note or reply.strip(" .*`").upper() == "PASS"):
+    if is_pass(reply):   # whoever asked: a bare PASS once went out to an @mention
+        reply = ""
+    if not reply and not note:
         log(f"channel message {ts}: nothing to say")
         return
     post(channel, reply or "Passed that on to the owner.", thread_ts=thread)
