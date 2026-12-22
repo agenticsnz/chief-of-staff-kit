@@ -12,7 +12,8 @@ command line by the front end, never chosen by the model.
 Every fact records its author, where it was said, and who it's about. People are khive `person` entities, linked to the
 facts about them, in each store separately: nobody is joined up across places. A person is named by an id the front
 end vouches for ("slack:T1:U1"), or "name:jane" for someone known only by name. A fact can be forgotten by its author, by
-someone it's about, or by the owner; anyone else's request goes to them.
+someone it's about. Any other request goes to the owner, who decides from a chat of their own. That includes their own requests here,
+because the model also reads what others wrote, and could take their words for the owner's.
 
 Run as `place_memory.py <context>`: a stdio MCP server, started by claude for one answer. The context is JSON, all of it
 from the front end and none from the model:
@@ -345,7 +346,7 @@ TOOLS = [
                 "name for someone who has none. An empty list only when it's about nobody in particular."}),
     tool("recall", "Search what you remember from here.", query=text("What to look for, in plain words.")),
     tool("forget", "Delete one remembered fact: it's wrong, out of date, or they asked. Works when the person you're answering said it or it's "
-         "about them, or they're the owner. For anyone else it asks the owner instead.", id=text("The fact's id, as recall shows it.")),
+         "about them. Otherwise it asks the owner, in their DM.", id=text("The fact's id, as recall shows it.")),
 ]
 ME_TOOLS = [
     tool("about_me", "Everything remembered here about the person you're answering."),
@@ -431,12 +432,15 @@ def call(ctx: dict, name: str, args: dict, stored: list) -> str:
                 raise MemoryFailed("that's from the public channels' memory, so it can only be forgotten from one of them") from None
             raise
         props = fact.get("properties") or {}
-        if ctx.get("boss") or me == author(props, ids) or me in (props.get("about") or []):
+        if me == author(props, ids) or me in (props.get("about") or []):
             khive(own, "delete", id=fact["id"])
             return "Forgotten."
         if not ctx.get("notes"):
             raise MemoryFailed("only the one who said it can have it forgotten")
         ask_owner(ctx, "forget", id=str(args["id"]), content=fact["content"])
+        if ctx.get("boss"):
+            return ("Not forgotten yet. Someone else said it, so the owner confirms it in their DM with you, where they'll be sent it now. Tell them that; "
+                    "don't add a FOR OWNER line about it.")
         return ("Not forgotten. Only whoever said it, someone it's about, or the owner can have it forgotten, and the person you're answering is "
                 "none of those. The owner has been asked, so tell them that; don't add a FOR OWNER line about it.")
     if name == "ask_to_share" and ctx.get("notes") and args.get("to") in (ctx.get("share") or []):

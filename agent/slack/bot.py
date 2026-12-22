@@ -591,7 +591,7 @@ def tell_owner(note: str, channel: str, ts: str, who: str) -> None:
         link = web.chat_getPermalink(channel=channel, message_ts=ts)["permalink"]
     except Exception:
         link = f"channel {channel}"
-    msg = f"From the Slack channel, {who} needs you: {note} {link}"
+    msg = f"From the Slack channel, {who + ' needs you: ' if who else ''}{note} {link}"
     notify(f"slack-{channel}-{ts}-{note}", msg)
 
 
@@ -656,12 +656,14 @@ def take_note(note: dict, channel: str, ts: str, user: str) -> None:
     if note["kind"] == "share":
         ask_share(note, channel, user)
     elif note_room(user, count=True):
-        tell_owner_forget(note, channel, ts, name_of(user))
+        tell_owner_forget(note, channel, ts, "" if user == OWNER else name_of(user))
 
 
 def tell_owner_forget(note: dict, channel: str, ts: str, who: str) -> None:
-    """Someone asked to have a fact forgotten that they neither said nor are in. The bot words this, not the model."""
-    tell_owner(f"they want me to forget something someone else told me: {json.dumps(note['content'], ensure_ascii=False)} "
+    """Someone asked to have a fact forgotten that they neither said nor are in. The bot words this, not the model. who is empty
+    when it was the owner: others' words in the channel may have prompted it."""
+    lead = "they want me" if who else "while answering you there, I was asked"
+    tell_owner(f"{lead} to forget something someone else told me: {json.dumps(note['content'], ensure_ascii=False)} "
                f"(id {note['id']} in {channel}). If you agree, tell me to forget it.", channel, ts, who)
 
 

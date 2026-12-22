@@ -1,5 +1,6 @@
 """Who can store, see and forget what, through the Slack bot's front door. Usage: python3 tests/slack_memory_test.py"""
 import json
+import sys
 
 from front_door import Slack, bot, check, done, fact_id, khive, pm, posted, prompts, pushes, recall, remember, said
 
@@ -60,7 +61,10 @@ r = said("UBEA", "<@UBOT> forget that", "C1", ("forget", {"id": hall}))
 check("the one who said it can", r == ["Forgotten."], r)
 cake = next(fact_id(l) for l in said("UBEA", "<@UBOT> hm", "C1", recall())[0].splitlines() if "cake" in l)
 r = said("UOWNER", "<@UBOT> forget it", "C1", ("forget", {"id": cake}), recall())
-check("so can the owner", r[0] == "Forgotten." and "cake" not in r[1], r)
+check("the owner can't from a channel, where others' words may have asked for it; it goes to their DM", r[0].startswith("Not forgotten yet") and "cake" in r[1]
+      and "while answering you there" in pushes[-1] and "cake" in pushes[-1] and cake in pushes[-1], (r, pushes[-1:]))
+sys.modules["channels"].run(["forget", "C1", cake])
+check("from there they can", "cake" not in said("UBEA", "<@UBOT> hm", "C1", recall())[0])
 said("UBEA", "<@UBOT> Mal is off sick, <@UMAL> that is", "C2", remember("Mal is on leave", "<@UMAL>"))
 r = said("UMAL", "<@UBOT> what do you know about me?", "C1", ("about_me", {}))
 check("a person isn't linked up across places", "leave" not in r[0], r)
