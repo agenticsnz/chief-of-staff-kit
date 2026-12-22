@@ -22,6 +22,7 @@ jobs:
           tests/gate_test.sh
           tests/rotate_tokens_test.sh
           tests/skills_test.sh
+          tests/khive_backup_test.sh
       - name: web chat, slack and peerlink tests
         run: |
           python3 -m venv /tmp/venv

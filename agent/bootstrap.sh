@@ -12,6 +12,12 @@ git config --global init.defaultBranch main
 mkdir -p "$HOME/.khive" /work
 # khive runs in-process (KHIVE_NO_DAEMON=1); clear any stale warm-daemon files so strict mode never trips
 rm -f "$HOME/.khive/khived.sock" "$HOME/.khive/khived.pid" "$HOME/.khive/khived.pid.exit"
+# khive follows its latest stable release, and a new one may migrate the databases with no way back. So copy them
+# before anything opens them with it. No copy, no start: the old data is still untouched at that point.
+"${AGENT_HOME:-/opt/agent}/khive-backup.sh" || {
+  echo "khive: backup before upgrade failed; not starting"; ok=1
+  "${AGENT_HOME:-/opt/agent}/notify.sh" --key khive-backup "The agent is paused: khive was upgraded but its databases couldn't be backed up first. Logs: docker logs agent-agent-1" || true
+}
 # khive memory visibility receipts: one 32-byte signing key, made once, kept on the khive volume.
 # kkernel.sh picks it up; it is never printed. Replacing it invalidates receipts already issued.
 if [ ! -s "$HOME/.khive/receipt.key" ]; then

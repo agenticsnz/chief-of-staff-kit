@@ -87,7 +87,7 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
 
 ### Supply chain and secrets
 
-- **Pinned builds.** Base images are pinned by digest. Claude Code, uv, lionagi and the Python dependencies are pinned by version. CI Actions are pinned by commit SHA.
+- **Pinned builds.** Base images are pinned by digest. Claude Code, uv, lionagi and the Python dependencies are pinned by version. CI Actions are pinned by commit SHA. khive is the exception: it follows its latest stable release (khive only fixes security bugs in the latest minor version), and each image build tests it before it can run.
 - **Secret handling.** Secrets live in an env file (mode 600) outside the repo. Setup and rotation scripts read them with hidden prompts and print only names and lengths.
 - **Network isolation.** The PLAYBOOK shows how to give each container its own Docker network, so neither can reach your other services.
 

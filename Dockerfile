@@ -1,13 +1,24 @@
 # Chief-of-staff agent. khive (kkernel) for memory/graph/comm, Claude Code for the brain,
 # lionagi for multi-agent flows, gh for the work queue.
-ARG KHIVE_VERSION=0.26.0
+# khive is the one thing not pinned: every build takes its latest stable release. The build tests it
+# (tests/khive_smoke.py), so a release that breaks the agent fails here and the running container stays as it is.
+# To hold a version for a while: --build-arg KHIVE_VERSION=0.28.0
+ARG KHIVE_VERSION=stable
 
 # rust 1.100.1 (rust:1-bookworm); pinned by digest, bump deliberately
 FROM rust:1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS kkernel
 ARG KHIVE_VERSION
-RUN apt-get update && apt-get install -y --no-install-recommends clang cmake pkg-config && rm -rf /var/lib/apt/lists/*
-RUN cargo install kkernel --version ${KHIVE_VERSION} --locked --root /out \
- && curl -fsSL https://raw.githubusercontent.com/ohdearquant/khive/v${KHIVE_VERSION}/LICENSE -o /out/LICENSE
+RUN apt-get update && apt-get install -y --no-install-recommends clang cmake jq pkg-config && rm -rf /var/lib/apt/lists/*
+# crates.io's own list of releases. Docker re-reads it on every build, so a new release rebuilds what's below it and
+# nothing else does. Stable = the highest version that isn't yanked or a pre-release.
+ADD https://index.crates.io/kk/er/kkernel /khive-releases
+# The packs mcp.json asks for (kg is always in). khive links no others by default since 0.28.0.
+ARG KHIVE_FEATURES=pack-memory,pack-comm,pack-gtd,pack-schedule,pack-knowledge
+RUN v="${KHIVE_VERSION}" \
+ && if [ "$v" = stable ]; then v=$(jq -r 'select(.yanked | not) | .vers | select(test("^[0-9.]+$"))' /khive-releases | sort -V | tail -n 1); fi \
+ && test -n "$v" && echo "khive $v" \
+ && cargo install kkernel --version "$v" --locked --root /out --features "${KHIVE_FEATURES}" \
+ && curl -fsSL "https://raw.githubusercontent.com/ohdearquant/khive/v$v/LICENSE" -o /out/LICENSE
 
 # node 24.23.0 (node:24-bookworm-slim); pinned by digest
 FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
@@ -57,6 +68,8 @@ RUN printf '#!/bin/sh\nexec /home/node/.peerlink/bin/python /opt/agent/peerlink/
  && ln -s /opt/agent/khive-as.sh /usr/local/bin/khive-as \
  && ln -s /opt/agent/kkernel.sh /usr/local/bin/kkernel
 USER node
+# The agent's memory code against the real khive just built, in a throwaway home. Fails the build if anything the agent relies on broke.
+RUN --mount=type=bind,source=tests/khive_smoke.py,target=/tmp/khive_smoke.py python3 /tmp/khive_smoke.py
 WORKDIR /work
 
 HEALTHCHECK --interval=2m --timeout=10s --start-period=2m \
