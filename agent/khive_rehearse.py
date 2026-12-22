@@ -49,9 +49,9 @@ def check() -> int:
     models = pathlib.Path.home() / ".lattice"
     if models.is_dir():
         (home / ".lattice").symlink_to(models)
-    os.environ.update(HOME=str(home), KHIVE_NO_DAEMON="1", AGENT_SLACK_MEMORY=str(root / "slack/khive.db"))
+    os.environ.update(HOME=str(home), KHIVE_NO_DAEMON="1", AGENT_PLACES=str(root / "places"))
     actor = os.environ.get("AGENT_KHIVE_ACTOR", "agent")
-    dbs = [d for d in (root / "khive.db", root / "slack/khive.db") if d.exists()]
+    dbs = sorted(root.rglob("khive.db"))   # not the .events.db khive keeps beside each
     if root / "khive.db" not in dbs:
         print("FAIL no khive.db in the copy")
         return 1
@@ -72,20 +72,32 @@ def check() -> int:
     except (ValueError, LookupError):
         say("khive opens the agent's databases", False, p.stderr[-400:])
 
-    if len(dbs) > 1:
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "slack"))
-        sys.dont_write_bytecode = True
-        import channel_memory as cm
-        con = sqlite3.connect(dbs[1])
-        spaces = [n for (n,) in con.execute("SELECT DISTINCT namespace FROM notes WHERE kind = 'memory' AND deleted_at IS NULL")]
+    sys.dont_write_bytecode = True
+    import place_memory as pm
+    stores = [d.parent.name for d in dbs if d.parent.parent == root / "places"]
+    shared = root / "slack/khive.db"
+    if not stores and shared in dbs:   # the first start with a store per place moves these; try that on the copy too
+        con = sqlite3.connect(shared)
+        spaces = con.execute("SELECT DISTINCT namespace FROM notes WHERE kind = 'memory' AND deleted_at IS NULL").fetchall()
         con.close()
-        for n, ns in enumerate(spaces, 1):
-            channel = ns.removeprefix("slack-").upper()
+        moved = 0
+        for n, (ns,) in enumerate(spaces):
             try:
-                say(f"channel {n} still recalls", bool(cm.recall(channel, "what do you remember")), "nothing came back")
-                cm.from_owner(channel)
-            except cm.MemoryFailed as ex:
-                say(f"channel {n} still recalls", False, ex)
+                got = pm.move_in(shared, ns, lambda props, n=n: f"group-rehearsal-{n}")
+                stores += got
+                moved += sum(map(len, got.values()))
+            except pm.MemoryFailed as ex:
+                say("facts move to a store per place", False, ex)
+        con = sqlite3.connect(shared)
+        want = con.execute("SELECT count(*) FROM notes WHERE kind = 'memory' AND deleted_at IS NULL").fetchone()[0]
+        con.close()
+        say(f"all {want} shared facts move to a store per place", moved == want, f"{moved} moved")
+    for n, store in enumerate(stores, 1):
+        try:
+            if facts := pm.listed(pm.db(store), pm.NS):   # a store can be empty: people ask the agent to forget things
+                say(f"place {n} still recalls", bool(pm.recall(store, facts[0]["content"])), "nothing came back")
+        except pm.MemoryFailed as ex:
+            say(f"place {n} still recalls", False, ex)
 
     for d in dbs:
         after = live(d)
