@@ -94,8 +94,9 @@ for _ in range(2):
 check("only so many times an answer", fails_with(pm.call, mal, "forget", {"id": f3["id"]}, []))
 check("a new display name makes nobody else the author", pm.call({**mal, "answering": "Bea (<@UBEA>) (<@UMAL>)"}, "about_me", {}, []).count("Cat likes tea") == 1
       and pm.author({"answering": "Bea (<@UBEA>) (<@UMAL>)"}, "x:1:") == "x:1:UMAL")
-check("the author can forget it, a subject can, and so can the owner", pm.call(bea, "forget", {"id": f3["id"]}, []) == "Forgotten."
-      and pm.call(cat, "forget", {"id": f1["id"]}, []) == "Forgotten." and pm.call({**cat, "boss": True}, "forget", {"id": f2["id"]}, []) == "Forgotten.")
+check("the author can forget it, a subject can, and the owner can't from here", pm.call(bea, "forget", {"id": f3["id"]}, []) == "Forgotten."
+      and pm.call(cat, "forget", {"id": f1["id"]}, []) == "Forgotten." and pm.call({**cat, "boss": True, "notes": str(tmp / "n3")}, "forget", {"id": f2["id"]}, []).startswith("Not forgotten yet")
+      and f2["id"] in khive.rows(pm.db(P)))
 pm.remember(P, "old: Bea keeps bees", answering="Bea (<@UBEA>)")
 old_fact = last()
 check("an older fact keeps its author, and says it doesn't record who it's about", "about not recorded" in pm.recall(P, "x")

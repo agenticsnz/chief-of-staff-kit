@@ -193,7 +193,7 @@ No domain? The web chat stays locked: it depends on Access, and Access needs a d
 | Shared with another organisation, a group DM, or anything Slack can't describe | refused, with one notice to you | |
 
 - The agent believes what Slack says about a channel for 5 minutes. When a channel changes, what it can read changes with it, and what was said stays where it was said.
-- Every fact records who said it (from Slack's member ID, never the message), where, and who it's about. Anyone can ask what's remembered about them and have it forgotten. One fact can be forgotten by whoever said it, someone it's about, or you. Anyone else's request comes to you.
+- Every fact records who said it (from Slack's member ID, never the message), where, and who it's about. Anyone can ask what's remembered about them and have it forgotten. One fact can be forgotten by whoever said it or someone it's about. Any other request comes to your DM, where you decide. That includes your own request in a channel, because someone else's words there could have prompted it.
 - What you tell the agent to do in a place has a store of its own, which nothing said there can add to or delete.
 - From your DM: `slack-channels memory <channel|member ID|all> <words>`, and `peerlink memory <peer|all> <words>` for other agents.
 
