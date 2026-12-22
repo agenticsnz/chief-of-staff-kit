@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
-# Test stub for claude: records argv sizes and stdin, prints a tick log.
+# Test stub for claude. The full session: records argv and stdin, prints a tick log. A fenced session (--tools ""):
+# records argv, env and stdin under $STUB_DIR/fenced/, and answers $STUB_DIR/fenced_reply. STUB_FENCED=fail makes it
+# fail; a message containing HANG makes it sleep.
+case " $* " in
+  *" --strict-mcp-config "*)
+    d=$HOME/fenced; mkdir -p "$d"   # a fenced session doesn't get STUB_DIR; the test sets HOME to it
+    n=$(mktemp "$d/XXXXXX"); cat >"$n.stdin"; printf '%s\n' "$@" >"$n.args"; env >"$n.env"; rm -f "$n"
+    grep -q HANG "$n.stdin" && sleep 30
+    [ -e "$d/../fenced_fail" ] && { echo "boom: $(cat "$n.stdin")" >&2; exit 1; }
+    jq -n --rawfile r "$d/../fenced_reply" '{result: $r}'
+    exit 0 ;;
+esac
 for a in "$@"; do printf '%s\n' "${#a}"; done >"$STUB_DIR/claude.argsizes"
 printf '%s\n' "$@" >"$STUB_DIR/claude.args"
 cat >"$STUB_DIR/claude.stdin"

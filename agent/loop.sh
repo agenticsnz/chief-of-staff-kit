@@ -38,6 +38,7 @@ while true; do
   s=${s:-$AGENT_INTERVAL}
   [ "$s" -lt 300 ] && s=300
   [ "$s" -gt 21600 ] && s=21600
+  [ -f "$AGENT_STATE/peer-retry" ] && [ "$s" -gt 900 ] && s=900   # another agent is still waiting for an answer
   # back off on repeated failures, so a broken token doesn't burn the night
   [ "$fails" -gt 0 ] && s=$(( s * (fails < 5 ? fails : 5) ))
   [ "$fails" -eq 3 ] && /opt/agent/notify.sh "$AGENT_NAME: 3 ticks failed in a row. Check docker logs."

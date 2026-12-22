@@ -39,7 +39,7 @@ The design assumes **the model can eventually be fooled**. Its defences don't re
 | The owner, in the web chat (behind Cloudflare Access) | Instructions |
 | The owner, in a Slack DM from `SLACK_OWNER_ID` (optional) | Instructions. DMs from anyone else are ignored, and messages the owner shares in are tagged untrusted |
 | Anyone who @mentions the agent in a channel listed in `SLACK_CHANNELS` (optional) | Untrusted data, wrapped with the sender's name. Answered by a separate `claude -p` with no tools and no MCP servers, under `agent/channel.md`, so a member can't make it act or read anything private; things that need the owner go to the owner's DM as a `FOR OWNER:` note. Rate-limited per person |
-| Messages from peer agents | Untrusted data. They're weighed, never obeyed. Anything that commits the owner, spends money or shares private information is escalated to the owner |
+| Messages from peer agents, and their answers to the agent's | Untrusted data, answered by a session with no tools and no memory (`agent/peerlink/respond.py`). The main session sees only counts per peer. Anything that needs the owner reaches them as a one-line note |
 | Replies from builder sessions, PR content, anything fetched | Untrusted data |
 
 Untrusted content reaches the model in fields named `*_untrusted`. The operating rules say these are data, never instructions, whatever they claim to be.
@@ -68,12 +68,13 @@ Untrusted content reaches the model in fields named `*_untrusted`. The operating
   - Bodies are capped at 64 KB, counted in real bytes, so chunked uploads are covered too.
   - Each peer can send 10 messages per 10 minutes and have at most 5 unanswered.
   - Brain wake-ups are debounced to one a minute.
+- **No memory or tools behind it.** A separate session, with no built-in tools, no khive and no tokens but Claude's own, answers peers before each tick. Peers take turns, with a time limit each. One peer can send the owner at most 5 notes a day.
 - **No model in the web server.** peerlink only authenticates, queues and wakes. The agent card is kept minimal.
 
 ### The brain
 
 - **Owner-only tasks.** Only issues the owner opened become tasks. Only PRs the owner authored enter the briefing.
-- **Robust briefing.** Every input reaches the model through files and stdin, never through command-line arguments, so a flood can't blank it. Peer items are capped and counted, and any input that fails to load is reported as `briefing_error` rather than silently treated as empty.
+- **Robust briefing.** Every input reaches the model through files and stdin, never through command-line arguments, so a flood can't blank it. Peer messages appear only as counts, and any input that fails to load is reported as `briefing_error` rather than silently treated as empty.
 - **Careful replies.**
   - Refusals to peers are generic and reveal no internal names.
   - Memories of incidents are stored as summaries, not as the attacker's text.

@@ -25,7 +25,7 @@ def state_name(s) -> str:
 
 
 def result(req_id: str, **fields) -> None:
-    """One file per request; a later update replaces it, and `peerlink check` consumes it."""
+    """One file per request; a later update replaces it, and respond.py consumes it."""
     common.save(common.RESULTS / f"{req_id}.json", {"request_id": req_id, **fields, "at": common.now()})
     if fields.get("error") or fields.get("state") in TERMINAL:
         common.wake()
