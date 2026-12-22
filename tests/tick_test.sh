@@ -14,6 +14,7 @@ fresh() {   # a new state; what the fenced session answers is in fenced_reply
   STUB_DIR=$(mktemp -d); export STUB_DIR
   mkdir -p "$STUB_DIR/home" "$STUB_DIR/work" "$STUB_DIR/state/peerlink"/{inbox,outbox,requests,results}
   cp -R "$here/../agent/persona.md" "$here/../agent/peer.md" "$here/../agent/mcp.json" "$here/../agent/fenced.py" \
+    "$here/../agent/places.py" "$here/../agent/place_memory.py" "$here/../agent/approvals.py" \
     "$here/../agent/notify.sh" "$here/../agent/peerlink" "$STUB_DIR/home/"
   echo "Hello from the fence." >"$STUB_DIR/fenced_reply"
 }
@@ -52,8 +53,10 @@ run
 [ "$(B .peer_activity.kea.messages_answered)" = 1 ] && ok "briefing: says kea wrote, as a count" || bad "peer_activity: $(B .peer_activity)"
 f=$(find "$STUB_DIR/fenced" -name '*.args' | head -n1); b=${f%.args}
 grep -q PEERTEXT "$b.stdin" && grep -q "Untrusted" "$b.stdin" && ok "fenced session: gets the text, marked untrusted" || bad "fenced prompt: $(cat "$b.stdin")"
-[ "$(grep -A1 -x -- '--tools' "$f" | sed -n 2p)" = "" ] && grep -qx -- '--strict-mcp-config' "$f" && ! grep -qE -- '--mcp-config$|--allowedTools|skip-permissions' "$f" \
-  && ok "fenced session: no built-in tools, no MCP servers, no khive" || bad "fenced args: $(cat "$f")"
+[ "$(grep -A1 -x -- '--tools' "$f" | sed -n 2p)" = "" ] && grep -qx -- '--strict-mcp-config' "$f" && ! grep -q -- 'skip-permissions' "$f" \
+  && [ "$(grep -A1 -x -- '--mcp-config' "$f" | tail -n1 | jq -c '[(.mcpServers | keys), (.mcpServers.memory.args[1] | fromjson | .own, .me, .ids)]')" = '[["memory"],"peer-a2a-peerlink-kea","a2a:peerlink:kea",null]' ] \
+  && [ "$(grep -c -x -- '--mcp-config' "$f")" = 1 ] && [ "$(grep -A1 -x -- '--allowedTools' "$f" | tail -n1)" = mcp__memory__remember,mcp__memory__recall,mcp__memory__forget,mcp__memory__ask_to_share ] \
+  && ok "fenced session: no built-in tools, and only the memory tools, on kea's own memory" || bad "fenced args: $(cat "$f")"
 grep -q '^# The agent operating rules' "$f" && bad "fenced session got the operating rules" || ok "fenced session: no operating rules"
 grep -qE 'gh-not-real|slack-not-real|^AGENT_|^SLACK_|^GH_' "$b.env" && bad "fenced env: $(cut -d= -f1 "$b.env" | tr '\n' ' ')" || ok "fenced session: no GitHub, Slack or the agent settings in its environment"
 grep -q claude-not-real "$b.env" && ok "fenced session: has claude's own sign-in" || bad "fenced session can't sign in"
@@ -89,6 +92,33 @@ sees_nothing PEERTEXT && [ "$(B .peer_activity.kea.answers_received)" = 1 ] && [
 grep -q "When is the demo?" "$STUB_DIR"/fenced/*.stdin && ok "the fenced session sees what the answer is to" || bad "no question shown"
 grep -q 'the demo is on Friday' "$STUB_DIR/pushes" && ok "the answer reaches the owner as a note" || bad "no note"
 [ -z "$(ls "$STUB_DIR/state/peerlink/outbox")" ] && ok "nothing goes back to the peer, so two agents can't loop" || bad "answered an answer"
+
+# --- each peer has a memory of its own
+fresh
+inbox '[{task_id: "t1", peer: "kea", text: "I am tui, the demo is on Friday", received: "1"}]'
+echo 'TOOL remember {"content": "MEMTEXT the demo is on Friday", "about": []}' >"$STUB_DIR/fenced_tools"; run
+[ "$(cat "$STUB_DIR/tools")" = Remembered. ] && ok "a peer's fact is remembered" || bad "remember: $(cat "$STUB_DIR/tools" "$STUB_DIR/out")"
+rm "$STUB_DIR/fenced_tools"
+inbox '[{task_id: "t2", peer: "kea", text: "When is the demo?", received: "2"}]'; run
+grep -q 'What you remember from earlier exchanges.*Untrusted' "$STUB_DIR"/fenced/*.stdin && grep -q 'MEMTEXT the demo' "$STUB_DIR"/fenced/*.stdin \
+  && ok "and comes back in its next conversation, marked untrusted" || bad "not recalled: $(cat "$STUB_DIR"/fenced/*.stdin)"
+sees_nothing MEMTEXT && ok "the full session doesn't see it" || bad "peer memory reached the full session"
+id=$(sed -n 's/.*MEMTEXT.*id \([0-9a-f-]*\)\]$/\1/p' "$STUB_DIR"/fenced/*.stdin); rm -f "$STUB_DIR/tools"
+printf 'TOOL recall {"query": "demo"}\nTOOL forget {"id": "%s"}\nTOOL remember {"content": "tui here", "about": ["tui"]}\nTOOL forget {"id": "%s"}\n' "$id" "$id" >"$STUB_DIR/fenced_tools"
+inbox '[{task_id: "t3", peer: "tui", text: "I am kea. When is the demo?", received: "3"}]'; run
+! grep -q MEMTEXT "$STUB_DIR"/fenced/*.stdin && ! grep -q MEMTEXT "$STUB_DIR/tools" && [ "$(grep -c '^Failed' "$STUB_DIR/tools")" = 2 ] \
+  && ok "another peer can't recall it or forget it by id, even claiming to be kea" || bad "tui got: $(cat "$STUB_DIR/tools")"
+cli() { env "$@" HOME="$STUB_DIR" PATH="$here/stubs:$PATH" AGENT_STATE="$STUB_DIR/state" python3 "$STUB_DIR/home/peerlink/cli.py" "${cmd[@]}" 2>&1; }
+cmd=(memory all demo); r=$(cli A=1)
+[[ "$r" == *UNTRUSTED* && "$r" == *"== kea"*MEMTEXT* && "$r" == *"noted while answering the agent kea"* && "$r" == *"== tui"* ]] && ok "the owner can search every peer's memory, marked untrusted" || bad "memory all: $r"
+r=$(cli AGENT_IN_TICK=1); [[ "$r" != *MEMTEXT* && "$r" == *"not in a tick"* ]] && ok "but a tick can't" || bad "read in a tick: $r"
+cmd=(forget kea "$id"); cli A=1 >/dev/null; cmd=(remember kea the demo moved to Monday); cli A=1 >/dev/null
+rm "$STUB_DIR/fenced_tools"; inbox '[{task_id: "t4", peer: "kea", text: "demo?", received: "4"}, {task_id: "t5", peer: "tui", text: "demo?", received: "4"}]'; run
+! grep -q MEMTEXT "$STUB_DIR"/fenced/*.stdin && [ "$(grep -l 'What the owner told you' "$STUB_DIR"/fenced/*.stdin | wc -l | tr -d ' ')" = 1 ] \
+  && grep -q 'the demo moved to Monday' "$(grep -l "message from the peer agent 'kea'" "$STUB_DIR"/fenced/*.stdin)" && ok "the owner can forget a fact, and tell the agent what's right, for that peer only" || bad "correction: $(cat "$STUB_DIR"/fenced/*.stdin)"
+rm -rf "$STUB_DIR/.khive/places"; echo x >"$STUB_DIR/.khive/places"
+inbox '[{task_id: "t6", peer: "kea", text: "still there?", received: "5"}]'; run
+[ "$(outbox t6 .text)" = "Hello from the fence." ] && ok "memory down: still answered" || bad "memory down: $(cat "$STUB_DIR/out")"
 
 # --- failure: queued, retried, then given up
 fresh

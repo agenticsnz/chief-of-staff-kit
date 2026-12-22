@@ -24,6 +24,7 @@ import json
 import os
 import pathlib
 import re
+import sys
 import tempfile
 import time
 
@@ -154,6 +155,18 @@ def remember_text(peer: str, kind: str, text: str, ref: str, once: bool = False)
 def sent_text(peer: str, ref: str) -> str | None:
     """The message the agent sent as this request, if it's still in the history."""
     return next((r["text"] for r in reversed(history(peer)) if r.get("kind") == "sent" and r.get("ref") == ref), None)
+
+
+def talked_to() -> list[str]:
+    return [f.stem for f in HISTORY.glob("*.jsonl") if valid_name(f.stem)]
+
+
+def stores(peer: str):
+    """The memory for a peer (brain's side only). The name is the one its key was issued to, so give a key for a
+    different agent a new name: whoever holds the name has its memory."""
+    sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
+    import places
+    return places.access(places.Place("a2a", "peerlink", peer, "peer"))
 
 
 def key_hash(key: str) -> str:

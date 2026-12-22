@@ -26,8 +26,19 @@ def refused(*a, **k):
 
 
 a, b = access(Place("slack", "t1", "c1", "group")), access(Place("slack", "t1", "c2", "group"))
-check("a group has a store and its own instructions, and reads nothing else",
-      (a.own, a.orders, a.reads) == ("group-slack-t1-c1", "orders-slack-t1-c1", ()))
+check("a group has a store and its own instructions, and reads the open places' memory",
+      (a.own, a.orders, a.reads) == ("group-slack-t1-c1", "orders-slack-t1-c1", ("community-slack-t1",)))
+o, o2 = access(Place("slack", "t1", "c1", "open")), access(Place("slack", "t1", "c2", "open"))
+check("open places share a store but not instructions, and read nothing else", o.own == o2.own == "community-slack-t1" and o.orders != o2.orders and o.reads == ())
+g, h = access(Place("slack", "t1", "c1", "group", True)), access(Place("slack", "t1", "c1", "open", True))
+check("with an outsider there, either keeps to itself, and an open one apart from its closed days", (g.own, g.reads) == (a.own, ()) and (h.own, h.reads) == ("open-slack-t1-c1", ()))
+check("another workspace has another community", access(Place("slack", "t2", "c1", "open")).own == "community-slack-t2")
+d, e = access(Place("slack", "t1", "u1", "person")), access(Place("slack", "t1", "u1", "person", True))
+check("a person has a store too, and sees only what's theirs in the open places' memory", (d.own, d.reads, d.only_theirs) == ("person-slack-t1-u1", ("community-slack-t1",), True)
+      and not a.only_theirs)
+check("an outsider alone has only their own", (e.own, e.reads) == (d.own, ()))
+p = access(Place("a2a", "x", "sam", "peer"))
+check("another agent has its own too", p.own == "peer-a2a-x-sam" and p.own != access(Place("a2a", "x", "sam", "group")).own != access(Place("a2a", "x", "Sam", "peer")).own)
 check("two groups share nothing", not {a.own, a.orders} & {b.own, b.orders})
 check("nor do the same ids on another platform or in another workspace",
       len({access(Place(*p, "group")).own for p in (("slack", "t1", "c1"), ("discord", "t1", "c1"), ("slack", "t2", "c1"))}) == 3)

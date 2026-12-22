@@ -23,13 +23,15 @@ class Place:
     boundary: str    # the workspace, server or domain that ids belong to
     id: str          # the place itself, within that boundary
     kind: str        # what it is; see access()
+    outsiders: bool = False   # someone there can't see everything the boundary's members can: a guest, say
 
 
 @dataclass(frozen=True)
 class Access:
-    own: str                      # the store it reads, adds to and forgets from
+    own: str                      # the store it reads, adds to and forgets from. Open places in one boundary share one
     orders: str                   # The owner's instructions for this place: shown to the model, never in its tools' reach
     reads: tuple[str, ...] = ()   # other stores it may read
+    only_theirs: bool = False     # and from those, only facts about nobody in particular or about the person there
 
 
 def key(*parts: str) -> str:
@@ -42,8 +44,21 @@ def key(*parts: str) -> str:
     return "-".join(out)
 
 
+def every(p: Place) -> list[str]:
+    """Every store that may hold something said in a place, whatever kind it is now or used to be. For the owner's eyes."""
+    ids = (p.transport, p.boundary, p.id)
+    return [*(key(k, *ids) for k in ("orders", "group", "open", "person", "peer")), key("community", *ids[:2])]
+
+
 def access(p: Place) -> Access:
     ids = (p.transport, p.boundary, p.id)
-    if p.kind == "group":   # a closed set of people: what's said there stays there
-        return Access(own=key("group", *ids), orders=key("orders", *ids))
+    orders, community = key("orders", *ids), key("community", *ids[:2])
+    if p.kind == "peer":    # one other agent: what's said there stays there
+        return Access(own=key("peer", *ids), orders=orders)
+    if p.kind == "group":   # a closed set of people: what's said there stays there, but they can all see the open places
+        return Access(own=key("group", *ids), orders=orders, reads=() if p.outsiders else (community,))
+    if p.kind == "person":  # one person, alone with the agent. Nobody else is there to see them ask, so no looking up other people
+        return Access(own=key("person", *ids), orders=orders, reads=() if p.outsiders else (community,), only_theirs=True)
+    if p.kind == "open":    # any member can walk in and read it. A guest can't see the others, so then it keeps to itself, in
+        return Access(own=key("open", *ids) if p.outsiders else community, orders=orders)   # a store apart from its closed days
     raise Refused(f"not a kind of place the agent knows: {p.kind!r}")

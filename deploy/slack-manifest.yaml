@@ -1,6 +1,7 @@
 # Slack app for chatting with your agent (rename "Agent" below to its name). At api.slack.com/apps:
 # Create New App, From a manifest, pick the workspace, paste this. Then Basic Information > App-Level Tokens > Generate (scope connections:write)
 # gives SLACK_APP_TOKEN, and Install App gives SLACK_BOT_TOKEN (xoxb-). Both go in agent.env.
+# Already have the app? PLAYBOOK, "Updating the Slack app".
 # Socket Mode means Slack never calls in: no public URL, no request signing to get wrong.
 display_information:
   name: Agent
@@ -20,6 +21,8 @@ oauth_config:
       - app_mentions:read # @mentions in the channels listed in SLACK_CHANNELS
       - channels:history  # read the chat in SLACK_CHANNELS (public channels it's in)
       - groups:history    # the same for private channels it's invited to
+      - channels:read     # what kind of place a public channel is: shared outside, guests in it
+      - groups:read       # the same for private channels
       - chat:write        # reply in the DM or thread
       - im:history        # read DMs sent to the bot
       - im:read

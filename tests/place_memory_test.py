@@ -59,14 +59,60 @@ pm.forget(A, i[:8])
 check("its own store can forget it", i not in khive.rows(pm.db(A)))
 check("long and empty facts are refused", fails_with(pm.remember, A, "x" * 501) and fails_with(pm.remember, A, " "))
 check("odd store names are refused", all(fails_with(pm.recall, s, "q") for s in ("../x", "slack", "", "a-b/../c", "A-b", ".moved-x")))
-stored, ctx = [], {"own": A, "answering": "m"}
+stored, ctx = [], {"own": A, "answering": "m", "me": "x:1:m", "here": "x:1:a"}
 for n in range(pm.REMEMBER_MAX):
-    pm.call(ctx, "remember", {"content": f"fact {n}"}, stored)
-check("facts per answer are capped", fails_with(pm.call, ctx, "remember", {"content": "more"}, stored))
+    pm.call(ctx, "remember", {"content": f"fact {n}", "about": []}, stored)
+check("facts per answer are capped", fails_with(pm.call, ctx, "remember", {"content": "more", "about": []}, stored))
 check("no other tools", [t["name"] for t in pm.TOOLS] == ["remember", "recall", "forget"] and fails_with(pm.call, ctx, "request", {}, []))
 pm.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "boom")
 check("a broken khive is a MemoryFailed", fails_with(pm.recall, A, "x"))
 pm.subprocess.run = khive
+
+# who said it, and who it's about
+P = "group-x-1-people"
+chat = {"own": P, "here": "x:1:a", "ids": "x:1:", "people": {"UBEA": ["Bea"], "UMAL": ["Mallory"], "UCAT": ["cat", "cat lee"], "UCAT2": ["Cat"]}, "notes": str(tmp / "notes")}
+bea, mal, cat = ({**chat, "me": f"x:1:{u}", "answering": f"{n} (<@{u}>)"} for u, n in (("UBEA", "Bea"), ("UMAL", "Mallory"), ("UCAT", "Cat")))
+last = lambda: max(khive.rows(pm.db(P)).values(), key=lambda r: r["created_at"] if r["kind"] == "memory" else "")  # noqa: E731
+say = lambda who, text, about: (pm.call(who, "remember", {"content": text, "about": about}, []), last())[1]  # noqa: E731
+f1 = say(bea, "Cat likes tea with <@UMAL>", ["<@UCAT>"])
+check("a fact records who said it, where, and who it's about, mentions included", f1["properties"] == {"author": "x:1:UBEA", "said_in": "x:1:a",
+      "answering": "Bea (<@UBEA>)", "about": ["x:1:UCAT", "x:1:UMAL"]} and "about <@UCAT>, <@UMAL>" in pm.recall(P, "x"))
+f2 = say(mal, "the hall is free on Fridays", [])
+check("or that it's about nobody", f2["properties"]["about"] == [] and "about nobody in particular" in pm.shown(f2))
+check("not saying is refused, and nothing is stored", all(fails_with(pm.call, bea, "remember", a, []) for a in (
+      {"content": "x"}, {"content": "x", "about": None}, {"content": "x", "about": "Bea"}, {"content": "x", "about": [1]})) and last() == f2)
+check("someone in the chat has to be given by id, so a name can't mean the wrong one", fails_with(pm.call, bea, "remember", {"content": "x", "about": ["bea"]}, [])
+      and fails_with(pm.call, bea, "remember", {"content": "x", "about": ["@Cat"]}, []))
+f3 = say(bea, "Jane is Bea's sister", ["Jane  Doe", "UBEA", "<@UBEA|bea>", "nobody>|"])
+check("someone who isn't is known by name only", f3["properties"]["about"] == ["name:jane doe", "x:1:UBEA", "name:nobody"])
+check("about_me finds what's about the one asking, whoever said it", "Cat likes tea" in pm.call(cat, "about_me", {}, []) and "hall" not in pm.call(cat, "about_me", {}, [])
+      and "Nothing here" in pm.call({**cat, "me": "x:1:UNEW"}, "about_me", {}, []))
+check("someone who neither said it nor is in it can't have it forgotten; the owner is asked", pm.call(mal, "forget", {"id": f3["id"]}, []).startswith("Not forgotten")
+      and json.loads((tmp / "notes").read_text()) == {"kind": "forget", "id": f3["id"], "content": "Jane is Bea's sister"} and f3["id"] in khive.rows(pm.db(P)))
+for _ in range(2):
+    pm.call(mal, "forget", {"id": f3["id"]}, [])
+check("only so many times an answer", fails_with(pm.call, mal, "forget", {"id": f3["id"]}, []))
+check("a new display name makes nobody else the author", pm.call({**mal, "answering": "Bea (<@UBEA>) (<@UMAL>)"}, "about_me", {}, []).count("Cat likes tea") == 1
+      and pm.author({"answering": "Bea (<@UBEA>) (<@UMAL>)"}, "x:1:") == "x:1:UMAL")
+check("the author can forget it, a subject can, and so can the owner", pm.call(bea, "forget", {"id": f3["id"]}, []) == "Forgotten."
+      and pm.call(cat, "forget", {"id": f1["id"]}, []) == "Forgotten." and pm.call({**cat, "boss": True}, "forget", {"id": f2["id"]}, []) == "Forgotten.")
+pm.remember(P, "old: Bea keeps bees", answering="Bea (<@UBEA>)")
+old_fact = last()
+check("an older fact keeps its author, and says it doesn't record who it's about", "about not recorded" in pm.recall(P, "x")
+      and pm.call(mal | {"notes": str(tmp / "n2")}, "forget", {"id": old_fact["id"]}, []).startswith("Not") and "old: Bea" not in pm.call(bea, "about_me", {}, [])
+      and pm.call(bea, "forget", {"id": old_fact["id"]}, []) == "Forgotten.")
+for n in range(4):
+    say(mal, f"Bea said {n}", ["<@UBEA>"])
+say(mal, "Cat said nothing", ["<@UCAT>"])
+check("forget_about_me clears what's about them and nothing else", "4 fact(s)" in pm.call(bea, "forget_about_me", {}, []) and "Bea said" not in pm.recall(P, "x")
+      and "Cat said" in pm.recall(P, "x"))
+real_verb = FakeKhive.verb
+FakeKhive.verb = lambda self, rows, ns, verb, a: {"ok": False, "error": "no"} if verb == "link" else real_verb(self, rows, ns, verb, a)
+check("a fact that can't be linked to its people isn't kept", fails_with(pm.call, bea, "remember", {"content": "half", "about": ["<@UCAT>"]}, []) and "half" not in pm.recall(P, "x", 99))
+FakeKhive.verb = real_verb
+check("people are kept apart by store", not any(r.get("key") for r in khive.rows(pm.db(A)).values()))
+check("an agent has no ids to give, so no tools about itself", [t["name"] for t in pm.tools(ctx)] == ["remember", "recall", "forget"]
+      and fails_with(pm.call, ctx, "about_me", {}, []) and [t["name"] for t in pm.tools(bea)][3:] == ["about_me", "forget_about_me"])
 
 # instructions: all of them, however many
 for n in range(pm.PAGE + 20):
@@ -106,7 +152,7 @@ pm.subprocess.run = real_run
 msgs = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "notifications/initialized"},
         {"id": 2, "method": "tools/list"}, {"id": 3, "method": "tools/call", "params": {"name": "recall", "arguments": {"query": "x"}}},
         {"id": 4, "method": "tools/call", "params": {"name": "recall", "arguments": {}}}, {"id": 5, "method": "nope"}]
-srv = json.loads(pm.server(own=A, answering="Mallory"))["mcpServers"]["memory"]
+srv = json.loads(pm.flags(own=A, me="x:1:m", here="x:1:a", answering="Mallory")[1])["mcpServers"]["memory"]
 p = subprocess.run([srv["command"], *srv["args"]], text=True, capture_output=True,
                    input="".join(json.dumps({"jsonrpc": "2.0", **m}) + "\n" for m in msgs), env={**os.environ, "PATH": str(tmp)}, timeout=30)
 out = {r["id"]: r for r in map(json.loads, p.stdout.splitlines())}
