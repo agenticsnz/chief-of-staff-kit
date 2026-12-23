@@ -1,7 +1,9 @@
 """A fake kkernel for tests, with khive's habits: each database is separate, but within one, ids are looked up across
 namespaces. A database is a JSON file at its path. Set an instance as subprocess.run in the module under test, or run this
 file as kkernel. tests/khive_smoke.py checks the real one."""
+import calendar
 import json
+import math
 import pathlib
 import subprocess
 import sys
@@ -38,7 +40,7 @@ class FakeKhive:
         here = sorted((r for r in rows.values() if r["namespace"] == ns and r["kind"] == "memory"), key=lambda r: r["created_at"], reverse=True)
         if verb == "memory.remember":
             i, now = str(uuid.uuid4()), time.time_ns()
-            rows[i] = {"id": i, "full_id": i, "content": a["content"], "properties": a["properties"], "namespace": ns, "kind": "memory",
+            rows[i] = {"id": i, "full_id": i, "content": a["content"], "properties": a["properties"], "salience": a.get("salience", 0.3), "decay_factor": a.get("decay_factor", 0.02), "namespace": ns, "kind": "memory",
                        "created_at": time.strftime("%FT%T", time.gmtime(now // 10**9)) + f".{now % 10**9:09}Z"}
             return {"ok": True, "result": {"id": i[:8]}}
         if verb == "memory.recall":
@@ -51,6 +53,16 @@ class FakeKhive:
             i = held["id"] if held else str(uuid.uuid4())
             rows.setdefault(i, {"id": i, "full_id": i, "kind": a["kind"], "key": a["key"], "name": a["name"], "namespace": ns, "created_at": "", "links": []})
             return {"ok": True, "result": {"id": i[:8], "created": not held}}
+        if verb == "memory.prune" and a["namespace"] == ns:
+            old = [r["id"] for r in here if r["salience"] * math.exp(-r["decay_factor"] * (time.time() - calendar.timegm(time.strptime(r["created_at"][:19], "%Y-%m-%dT%H:%M:%S"))) / 86400)
+                   < a["min_effective_salience"]]
+            for i in old:
+                del rows[i]
+            return {"ok": True, "result": {"pruned": len(old)}}
+        if verb == "link" and a["relation"] == "supersedes":   # khive needs the namespace for this one
+            if a.get("namespace") != ns or not all(any(i.startswith(a[k]) for i in rows) for k in ("source_id", "target_id")):
+                return {"ok": False, "error": "not found"}
+            return {"ok": True, "result": {}}
         if verb in ("link", "neighbors"):
             to = next((r for r in rows.values() if r.get("key") == a.get("target_id", a.get("id"))), None)
             if not to:
@@ -59,9 +71,12 @@ class FakeKhive:
                 to["links"].append(next(i for i in rows if i.startswith(a["source_id"])))
                 return {"ok": True, "result": {}}
             return {"ok": True, "result": {"neighbors": [{"id": i, "kind": "memory"} for i in to["links"] if i in rows][:a["limit"]]}}
+        if verb == "gtd.tasks":
+            open_ = [r for r in rows.values() if r["kind"] == "task" and r.get("status") not in ("done", "cancelled") and set(a.get("tags", [])) <= set(r.get("tags", []))]
+            return {"ok": True, "result": open_[:a["limit"]]}
         if verb == "gtd.assign":
             i = str(uuid.uuid4())
-            rows[i] = {"id": i, "full_id": i, "kind": "task", "namespace": ns, "created_at": "", **a}
+            rows[i] = {"id": i, "full_id": i, "kind": "task", "namespace": ns, "created_at": time.strftime("%FT%TZ", time.gmtime()), **a}
             return {"ok": True, "result": {"id": i[:8], "full_id": i}}
         if verb in ("gtd.complete", "gtd.transition"):
             rows[a["id"]]["status"] = a.get("status", "done")

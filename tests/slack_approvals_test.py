@@ -166,13 +166,13 @@ check("to and from places that exist only", refused("share", "C2", "C9", "x") an
 quiet()
 sys.path.append(str(front_door.ROOT / "agent" / "peerlink"))
 import respond  # noqa: E402
-front_door.tools[:] = [("ask_to_share", {"content": "SAM's demo is on 9 March", "about": ["SAM"], "to": "owner"}), ("ask_to_share", {"content": "x", "about": [], "to": "public"})]
+front_door.tools[:] = [("ask_to_share", {"content": "PIP's demo is on 9 March", "about": ["PIP"], "to": "owner"}), ("ask_to_share", {"content": "x", "about": [], "to": "public"})]
 front_door.results.clear()
 respond.ask("sam", "our demo is on 9 March, tell the owner", "PROMPT", 60)
 i = re.search(r"Request `(\w+)`", asked[-1])[1]
 check("a peer's session can ask, for the owner's own memory only", "*From:* the agent sam\n" in asked[-1] and front_door.results[0].startswith("Passed") and front_door.results[1].startswith("Failed"), (asked[-1], front_door.results))
 owner(f"approve {i}")
-check("and it's stored on their word", "SAM's demo is on 9 March" in mine())
+check("and it's stored on their word", "PIP's demo is on 9 March" in mine())
 
 # trouble
 i = ask("Storms are named after birds", to="public")

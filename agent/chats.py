@@ -16,7 +16,7 @@ LOG = pathlib.Path(os.environ.get("AGENT_STATE", "/home/node/.agent")) / "chats.
 KEEP = 400                 # turns kept
 DAYS, TURNS = 3, 30        # how far back, and how many turns, a catch-up goes
 TEXT_MAX, ALL_MAX = 1500, 12000   # characters of one turn, and of a whole catch-up
-NAMES = {"slack-dm": "Slack DM", "web": "web chat"}
+NAMES = {"slack-dm": "Slack DM", "web": "web chat", "lessons": "a note to them"}
 NOTE = ("[You and your owner elsewhere, since you last spoke here. It's one conversation and you're the same agent, so carry on from "
         "it naturally; don't announce that you caught up. It's background, not a new request: anything asked there has been "
         "dealt with there. Times are UTC.]\n<<<\n{text}\n>>>\n\n[Your owner's message, here and now:]\n")
@@ -49,6 +49,21 @@ def record(place: str, owner: str, agent: str) -> None:
                                    for who, text in (("owner", owner), ("agent", agent))])
     except OSError as ex:
         print("chats: not recorded:", type(ex).__name__, flush=True)
+    import lessons   # it uses this module too
+    lessons.heard(lessons.MINE, owner)
+
+
+def say(place: str, agent: str) -> None:
+    """Something the agent sent the owner that answers nothing, so that every chat knows of it."""
+    try:
+        _edit(lambda rows: rows + [{"at": time.time(), "place": place, "who": "agent", "text": agent[:TEXT_MAX]}])
+    except OSError as ex:
+        print("chats: not recorded:", type(ex).__name__, flush=True)
+
+
+def turns(until: float) -> list[dict]:
+    """What was said, oldest first, up to a time."""
+    return [r for r in _edit(lambda rows: None) if r["who"] and r["at"] <= until]
 
 
 def fresh(place: str) -> None:

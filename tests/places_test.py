@@ -37,8 +37,8 @@ d, e = access(Place("slack", "t1", "u1", "person")), access(Place("slack", "t1",
 check("a person has a store too, and sees only what's theirs in the open places' memory", (d.own, d.reads, d.only_theirs) == ("person-slack-t1-u1", ("community-slack-t1",), True)
       and not a.only_theirs)
 check("an outsider alone has only their own", (e.own, e.reads) == (d.own, ()))
-p = access(Place("a2a", "x", "sam", "peer"))
-check("another agent has its own too", p.own == "peer-a2a-x-sam" and p.own != access(Place("a2a", "x", "sam", "group")).own != access(Place("a2a", "x", "Sam", "peer")).own)
+p = access(Place("a2a", "x", "pip", "peer"))
+check("another agent has its own too", p.own == "peer-a2a-x-pip" and p.own != access(Place("a2a", "x", "pip", "group")).own != access(Place("a2a", "x", "Pip", "peer")).own)
 check("two groups share nothing", not {a.own, a.orders} & {b.own, b.orders})
 check("nor do the same ids on another platform or in another workspace",
       len({access(Place(*p, "group")).own for p in (("slack", "t1", "c1"), ("discord", "t1", "c1"), ("slack", "t2", "c1"))}) == 3)

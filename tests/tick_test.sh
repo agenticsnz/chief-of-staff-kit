@@ -13,7 +13,7 @@ bad() { echo "FAIL $*"; fail=1; }
 fresh() {   # a new state; what the fenced session answers is in fenced_reply
   STUB_DIR=$(mktemp -d); export STUB_DIR
   mkdir -p "$STUB_DIR/home" "$STUB_DIR/work" "$STUB_DIR/state/peerlink"/{inbox,outbox,requests,results}
-  cp -R "$here/../agent/persona.md" "$here/../agent/peer.md" "$here/../agent/mcp.json" "$here/../agent/fenced.py" \
+  cp -R "$here/../agent/persona.md" "$here/../agent/peer.md" "$here/../agent/mcp.json" "$here/../agent/fenced.py" "$here/../agent/lessons.py" "$here/../agent/followup.py" "$here/../agent/tryout.py" "$here/../agent/lookback.py" "$here/../agent/chats.py" \
     "$here/../agent/places.py" "$here/../agent/place_memory.py" "$here/../agent/approvals.py" \
     "$here/../agent/notify.sh" "$here/../agent/peerlink" "$STUB_DIR/home/"
   echo "Hello from the fence." >"$STUB_DIR/fenced_reply"

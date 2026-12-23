@@ -93,7 +93,7 @@ def say(channel: str, ts: str, text: str) -> str:
         said = json.loads(bot.SAID.read_text())
     except (OSError, ValueError):
         said = {}
-    bot.SAID.write_text(json.dumps({**said, channel: time.time()}))   # gives other bots a fresh set of turns
+    bot.SAID.write_text(json.dumps({**dict(list(said.items())[-200:]), f"{channel}:{ts}": time.time()}))   # gives other bots a fresh set of turns
     return f"Posted in {name(channel)}."
 
 
