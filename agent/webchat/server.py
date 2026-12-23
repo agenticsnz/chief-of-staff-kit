@@ -24,6 +24,7 @@ from starlette.routing import Route
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for chats.py
 import chats  # noqa: E402
+import lessons  # noqa: E402
 
 TEAM = os.environ.get("AGENT_CHAT_ACCESS_TEAM", "")         # Zero Trust team name (<team>.cloudflareaccess.com)
 AUD = os.environ.get("AGENT_CHAT_ACCESS_AUD", "")            # the Access application's AUD tag
@@ -272,6 +273,7 @@ async def claude(prompt: str, session: str | None, run: dict):
     """Run one claude turn, yielding SSE chunks. Sets run["failed"] when a resume plainly didn't work
     (no content and a non-zero exit, "No conversation found", or no events at all), so the caller can retry."""
     system = "\n\n".join((HOME / f).read_text() for f in ("persona.md", "operating-rules.md", "chat.md")) + CHANNEL
+    system += await asyncio.to_thread(lessons.shown, lessons.MINE)
     args = ["claude", "-p", prompt, "--append-system-prompt", system, "--mcp-config", str(HOME / "mcp.json"),
             "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages"]

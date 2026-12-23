@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 tmp = pathlib.Path(tempfile.mkdtemp())
-os.environ.update(AGENT_STATE=str(tmp), AGENT_PLACES=str(tmp / "places"), SLACK_OWNER_ID="UOWNER", SLACK_CHANNELS="C1, C2, C3, C4",
+os.environ.update(AGENT_STATE=str(tmp), AGENT_LEARN="0", AGENT_PLACES=str(tmp / "places"), SLACK_OWNER_ID="UOWNER", SLACK_CHANNELS="C1, C2, C3, C4",
                   SLACK_DM_USERS="UBEA, UCAT UGUEST,UOWNER, C2")
 os.environ.pop("AGENT_MODEL", None)
 sys.path[:0] = [str(ROOT / "agent" / "slack"), str(ROOT / "agent"), str(ROOT / "tests")]

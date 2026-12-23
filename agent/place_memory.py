@@ -46,6 +46,7 @@ FACT_MAX = 500          # characters in one fact
 REMEMBER_MAX = 5        # facts stored per answer, so one message can't flood the store
 PAGE = 200              # khive's most per list call
 ABOUT_MAX = 10          # people one fact can be about
+RELEVANT = 0.5          # khive's rank score below which a fact has little to do with a message, for facts nobody asked for
 WORD = re.compile(r"\w+")
 NOTES_MAX = 3           # notes to the owner per answer
 
@@ -153,12 +154,12 @@ def shown(f: dict) -> str:
             f"id {f['full_id']}]")
 
 
-def recall(store: str, query: str, limit: int = 6, only: str = "") -> str:
-    """Matching facts, best first, one per line; empty when there are none. With only (a person), just the facts about
+def recall(store: str, query: str, limit: int = 6, only: str = "", at_least: float = 0) -> str:
+    """Matching facts, best first, one per line; empty when there are none. at_least leaves out weak matches (khive's min_score). With only (a person), just the facts about
     nobody in particular or about them: not other people's, nor older ones that don't say."""
     if not db(store).exists():
         return ""
-    hits = khive(store, "memory.recall", query=query[:1000], limit=50 if only else limit,
+    hits = khive(store, "memory.recall", query=query[:1000], limit=50 if only else limit, **({"min_score": at_least} if at_least else {}),
                  fields=["full_id", "content", "created_at", "properties"])
     if isinstance(hits, dict):   # khive wraps the list when it is cut short or degraded
         hits = hits.get("results") or []

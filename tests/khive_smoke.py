@@ -181,6 +181,33 @@ check("reminders can be set", r.get("ok"), r)
 p = subprocess.run(["kkernel", "exec", "--pending-events"], cwd=HOME, capture_output=True, text=True, timeout=120)
 check("due events can be fired", p.returncode == 0, p.stderr[-400:])
 
+# what the agent learns from the owner: versions that replace each other, and cues that fade
+os.environ["AGENT_STATE"] = str(HOME / "state")
+import lessons  # noqa: E402
+lessons.adopt("- first", None)
+lessons.adopt("- second", lessons.rows("lessons")[0])
+check("a new lesson replaces the old one", lessons.text_of(lessons.rows("lessons")[0]) == "- second" and "- second" in lessons.shown("slack:C1") and "- first" not in lessons.shown("slack:C1"))
+hits = json.dumps(pm.khive(lessons.STORE, "memory.recall", query="first second", limit=10))
+check("and khive no longer recalls the old one", "- second" in hits and "- first" not in hits, hits)
+check("undo puts it back", "- first" in lessons.undo() and lessons.text_of(lessons.rows("lessons")[0]) == "- first")
+lessons.keep_cue("slack:C1", "drop it")
+lessons.fade()
+check("a fresh cue is kept, for its place only", '"drop it"' in lessons.shown("slack:C1") and "drop it" not in lessons.shown("slack:C2"))
+pm.khive(lessons.STORE, "memory.prune", min_effective_salience=0.6, namespace=pm.NS)   # as if it had faded: it starts at 0.5, lessons at 0.8
+check("a faded one is pruned, and lessons aren't", not lessons.rows("cue") and len(lessons.rows("lessons")) == 3, lessons.rows())
+
+# the tasks that follow up feedback, as followup.py uses them
+f, ap = lessons.followup, lessons.approvals
+i = ap.main_khive("gtd.assign", title="Feedback, issue #1", assignee="agent", tags=["feedback"], properties={"issue": 1}, status="active", due="2020-01-01T00:00:00Z")["full_id"]
+ap.main_khive("gtd.assign", title="Something else", assignee="agent")
+got = f.tasks()
+check("feedback tasks are found by tag, with their issue, status, dates and id", [(t["full_id"], t["properties"]["issue"], t["status"], t["due"][:10]) for t in got] == [(i, 1, "active", "2020-01-01")]
+      and abs(f.when(got[0]) - __import__("time").time()) < 600, got)
+ap.main_khive("gtd.transition", id=i, status="next", note="x")
+ap.main_khive("gtd.transition", id=i, status="waiting", note="x")
+ap.main_khive("gtd.complete", id=i, result="x")
+check("and are gone once complete", f.tasks() == [], f.tasks())
+
 # khive's MCP server, with the arguments the agent's brain gets
 srv = json.loads((APP / "mcp.json").read_text())["mcpServers"]["khive"]
 msgs = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "smoke", "version": "1"}}},

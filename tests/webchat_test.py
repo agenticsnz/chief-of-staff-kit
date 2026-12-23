@@ -27,7 +27,7 @@ stub.write_text("#!/usr/bin/env python3\nimport json\n"
                 "    print(json.dumps(e), flush=True)\n")
 stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
 HOST = "testserver"   # the kit checks Origin against the Host header; this is TestClient's
-os.environ.update(AGENT_HOME=str(tmp / "home"), AGENT_WORK=str(tmp / "work"), AGENT_STATE=str(tmp / "state"),
+os.environ.update(AGENT_HOME=str(tmp / "home"), AGENT_LEARN="0", AGENT_WORK=str(tmp / "work"), AGENT_STATE=str(tmp / "state"),
                   AGENT_CHAT_ACCESS_TEAM="team", AGENT_CHAT_ACCESS_AUD="aud", AGENT_CHAT_EMAILS="me@example.com",
                   PATH=f"{tmp / 'bin'}:{os.environ['PATH']}")
 spec = importlib.util.spec_from_file_location("server", ROOT / "agent" / "webchat" / "server.py")
@@ -76,10 +76,10 @@ def spy(prompt, session, run):
 
 
 srv.claude = spy
-srv.chats.record("slack-dm", "talk to SAM", "Done.")
+srv.chats.record("slack-dm", "talk to PIP", "Done.")
 r = c.post("/api/send", json={"text": "what did he say?"}, headers=GOOD)
 cid = json.loads(next(l for l in r.text.splitlines() if l.startswith("data:"))[5:])["id"]
-check("web chat starts with what was said in the Slack DM", "Slack DM, owner: talk to SAM" in seen[-1] and seen[-1].endswith("what did he say?"), True)
+check("web chat starts with what was said in the Slack DM", "Slack DM, owner: talk to PIP" in seen[-1] and seen[-1].endswith("what did he say?"), True)
 check("and the DM will hear about web chat", "web chat, owner: what did he say?" in srv.chats.catch_up("slack-dm"), True)
 check("the stored conversation shows only what the owner typed", json.loads((srv.STATE / f"{cid}.json").read_text())["messages"][0]["text"], "what did he say?")
 c.delete(f"/api/conversations/{cid}", headers=GOOD)

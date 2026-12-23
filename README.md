@@ -24,6 +24,7 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/agent-gate.sh` | The forced command for the agent's SSH key on each builder: allows only the `boss` relay and `peek` (a session's recent replies, filtered and redacted), refuses everything else, logs each call |
 | `agent/khive-as.sh`, `agent/khive_ops.py` | `khive-as`: builders send messages and update their own tasks in the agent's khive, as their own actor, and nothing else |
 | `agent/places.py`, `agent/place_memory.py` | Memory for people other than you: one policy decides which stores a place may use, and each store is a khive database of its own |
+| `agent/lessons.py`, `followup.py`, `tryout.py`, `lookback.py` | Learns from what you say about how it behaves: notices it, thinks it over, tries the lesson, keeps an issue for each theme, and asks before a builder touches the code |
 | `agent/approvals.py` | Facts cross from one memory to another only when you approve the exact text, in your Slack DM |
 | `redteam/` | Attacks on the memories and the main session, to run in a sandbox with fake secrets |
 | `agent/kkernel.sh`, `agent/khive.toml` | `kkernel` wrapper that turns on khive memory visibility receipts |

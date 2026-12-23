@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 
+os.environ["AGENT_LEARN"] = "0"
 os.environ["AGENT_STATE"] = str(pathlib.Path(tempfile.mkdtemp()) / "state")
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "agent"))
 import chats  # noqa: E402

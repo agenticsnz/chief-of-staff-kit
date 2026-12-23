@@ -25,6 +25,7 @@ sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))   # for the
 import approvals  # noqa: E402
 import common  # noqa: E402
 import fenced  # noqa: E402
+import lessons  # noqa: E402
 import place_memory  # noqa: E402
 
 HOME = pathlib.Path(os.environ.get("AGENT_HOME", "/opt/agent"))
@@ -64,14 +65,14 @@ def ask(peer: str, text: str, prompt: str, timeout: float) -> str | None:
     start, memory, notes, own = time.monotonic(), [], pathlib.Path(tempfile.mkdtemp()) / "notes", ""
     try:
         a = common.stores(peer)
-        orders, facts = place_memory.orders(a.orders), place_memory.recall(a.own, text) if text.strip() else ""
+        orders, facts = place_memory.orders(a.orders), place_memory.recall(a.own, text, at_least=place_memory.RELEVANT) if text.strip() else ""
         prompt = ((ORDERS.format(peer=peer, text=orders) if orders else "") + (FACTS.format(peer=peer, text=facts) if facts else "") + prompt)
         own, share = a.own, may_share(a.own)
         memory = place_memory.flags(own=a.own, me=f"a2a:peerlink:{peer}", here="a2a:peerlink", answering=f"the agent {peer}",
                                     notes=str(notes) if share else "", share=share)
     except place_memory.MemoryFailed as ex:
         log("memory failed:", str(ex)[:80])
-    system = (HOME / "persona.md").read_text() + "\n\n" + (HOME / "peer.md").read_text()
+    system = (HOME / "persona.md").read_text() + "\n\n" + (HOME / "peer.md").read_text() + lessons.shown("peers")
     model = ["--model", os.environ["AGENT_MODEL"]] if os.environ.get("AGENT_MODEL") else []
     try:
         reply = fenced.run(prompt, "--append-system-prompt", system, *model, *memory,
