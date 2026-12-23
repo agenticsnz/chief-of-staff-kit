@@ -1,5 +1,6 @@
 """Lessons: what the owner says about the agent's behaviour is kept in their words, thought over, checked, shown everywhere, and can be undone.
 khive, claude and Slack are stubbed. Usage: python3 tests/lessons_test.py"""
+import calendar
 import json
 import os
 import pathlib
@@ -79,7 +80,7 @@ def slack(method, **a):
 
 
 L.approvals.slack = slack
-answers = {"notice": "YES", "reflect": [], "verify": "OK"}
+answers = {"notice": "AGENT YES", "reflect": [], "verify": "OK"}
 seen, plays, judged, looked, notes = [], [], [], [], ["NONE", "OK"]
 play = lambda text, learned: "short" if learned else "long"
 verdict = lambda a, b: "A" if "short" in a else "B"
@@ -185,7 +186,8 @@ check("a cue is shown in that place only, in their words", '"drop the calendar t
 db = pathlib.Path(L.place_memory.db(L.STORE))
 rows = json.loads(db.read_text())
 for r in rows.values():
-    r["created_at"] = time.strftime("%FT%T", time.gmtime(time.time() - 3 * 86400)) + r["created_at"][19:]
+    was = calendar.timegm(time.strptime(r["created_at"][:19], "%Y-%m-%dT%H:%M:%S"))   # each from its own time, so they stay in order
+    r["created_at"] = time.strftime("%FT%T", time.gmtime(was - 3 * 86400)) + r["created_at"][19:]
 db.write_text(json.dumps(rows))
 L.fade()
 check("it fades, and lessons don't", "calendar" not in L.shown("slack:C1") and now() == TWO)
@@ -193,7 +195,10 @@ check("it fades, and lessons don't", "calendar" not in L.shown("slack:C1") and n
 answers["notice"] = "NO"
 feedback("what's on today?", place=L.MINE, talk="", known=False)
 check("in their own chats, an ordinary message is noticed as one and dropped", [k for k, _ in seen] == ["notice"] and not waiting() and not L.rows("cue"))
-answers["notice"] = "YES"
+for said, want in (("OTHER YES", "NO"), ("AGENT NO", "NO"), ("YES", "NO"), ("agent undo.", "UNDO"), ("AGENT YES because they're cross", "NO")):
+    answers["notice"] = said
+    check(f"the check says {said!r}: {want}", L.notice("sam, stop it") == want)
+answers["notice"] = "AGENT YES"
 L.chats.record("web:1", "you were too chatty just now", "Noted.")
 answers["reflect"] = [thought(TWO, "moment")]
 seen.clear()

@@ -159,4 +159,44 @@ p = subprocess.run([srv["command"], *srv["args"]], text=True, capture_output=Tru
 out = {r["id"]: r for r in map(json.loads, p.stdout.splitlines())}
 check("MCP: initialize, list and errors", sorted(out) == [1, 2, 3, 4, 5] and out[1]["result"]["protocolVersion"] == "2025-06-18"
       and len(out[2]["result"]["tools"]) == 3 and out[3]["result"]["isError"] and out[4]["result"]["isError"] and "error" in out[5])
+
+# looking itself up: only the public repo, from a copy, with strangers' issues left out
+import io  # noqa: E402
+import tarfile  # noqa: E402
+ab = pm.about_agent
+ab.CACHE = tmp / "about.json"
+buf = io.BytesIO()
+with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+    for name, body in (("kit-abc/docs/loop.md", "# Loop\n" + "filler\n" * 400 + "The kea hoards lessons."), ("kit-abc/logo.png", "kea"), ("kit-abc/run.sh", "echo tui")):
+        m = tarfile.TarInfo(name)
+        m.size = len(body)
+        tar.addfile(m, io.BytesIO(body.encode()))
+issue = {"state": "open", "body": "kea plans", "html_url": "https://x/1", "title": "Plan"}
+web = {"codeload": buf.getvalue(), "api.git": json.dumps([
+    {**issue, "number": 1, "author_association": "OWNER"}, {**issue, "number": 2, "author_association": "NONE", "body": "kea PLANTED"},
+    {**issue, "number": 3, "author_association": "OWNER", "pull_request": {}},
+    {**issue, "number": 4, "author_association": "CONTRIBUTOR", "state": "closed", "state_reason": "completed"}]).encode()}
+fetched = []
+ab.get = lambda url: (fetched.append(url), next(v for k, v in web.items() if k in url))[1]
+ctx = {"own": A, "me": "x:1:m", "here": "x:1:a", "answering": "Mallory", "about": True}
+out = pm.call(ctx, "look_up_yourself", {"query": "where do kea lessons go?"}, [])
+check("it finds the passage, with its place and link", "docs/loop.md, from line" in out and "The kea hoards lessons." in out and "blob/HEAD/docs/loop.md" in out)
+check("it says what's done and what isn't, and leaves out strangers' issues, pull requests and binaries", "OPEN: not finished" in out and "CLOSED: done" in out
+      and "PLANTED" not in out and "#3" not in out and "logo" not in out)
+check("reading a file goes on where it's told", "[202 more lines: read on from line 201]" in pm.call(ctx, "read_about_yourself", {"source": "docs/loop.md", "from_line": 1}, [])
+      and "hoards" in pm.call(ctx, "read_about_yourself", {"source": "docs/loop.md", "from_line": 390}, []))
+check("nothing outside the repo can be read", fails_with(pm.call, ctx, "read_about_yourself", {"source": "../../etc/passwd", "from_line": 1}, [])
+      and fails_with(pm.call, ctx, "read_about_yourself", {"source": str(ab.CACHE), "from_line": 1}, []))
+check("it's fetched once an hour, from the one public repo", len(fetched) == 2 and all(ab.REPO in u for u in fetched))
+
+
+def offline(url):
+    raise OSError
+
+
+ab.get, ab.FRESH = offline, -1
+check("offline, an old copy will do", "hoards" in ab.search("kea lessons"))
+ab.CACHE = tmp / "none-yet.json"
+check("and with none it says so", fails_with(pm.call, ctx, "look_up_yourself", {"query": "kea"}, []))
+check("only places that offer it have it", fails_with(pm.call, {**ctx, "about": False}, "look_up_yourself", {"query": "kea"}, []) and len(pm.tools(ctx)) == 5)
 sys.exit(1 if fails else 0)

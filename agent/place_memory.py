@@ -25,6 +25,7 @@ from the front end and none from the model:
   ids        what goes in front of an id people use here ("slack:T1:"), if they have ids
   people     id -> names, for the people the chat may be about
   boss       true when it's the owner
+  about      true to let it look things up about the agent itself, in the public repo (about.py)
   notes      a file to leave notes for the owner in, one JSON object a line; the front end sends them
 Front ends also import it, to look things up before deciding
 whether to speak, and so that the full agent can reach the same memory from the owner's DM. Nothing goes the other way.
@@ -39,6 +40,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+import about as about_agent
 
 ROOT = pathlib.Path(os.environ.get("AGENT_PLACES") or pathlib.Path.home() / ".khive/places")
 NS = "place"            # one namespace in every store: the file is the boundary
@@ -353,6 +356,12 @@ ME_TOOLS = [
     tool("about_me", "Everything remembered here about the person you're answering."),
     tool("forget_about_me", "Forget everything remembered here about the person you're answering, when they ask for that."),
 ]
+SELF_TOOLS = [
+    tool("look_up_yourself", "Search the public repo you're built from: your code, docs and specs. For any question about how you work, what you "
+         "can do or what's planned.", query=text("What to look for, in plain words.")),
+    tool("read_about_yourself", "Read one file or issue from that repo.", source=text('A file or issue as the search names it: "README.md" or "#12".'),
+         from_line={"type": "integer", "description": "Where to start: 1 for the beginning."}),
+]
 SHARE = {"owner": "your memory for the owner, which only they can reach", "public": "the public channels' memory"}
 
 
@@ -368,7 +377,7 @@ UNLINKED = "Older facts don't record who they're about, so they aren't in this. 
 
 
 def tools(ctx: dict) -> list[dict]:
-    return TOOLS + (ME_TOOLS if ctx.get("ids") else []) + ([share_tool(ctx["share"])] if ctx.get("share") and ctx.get("notes") else [])
+    return TOOLS + (ME_TOOLS if ctx.get("ids") else []) + (SELF_TOOLS if ctx.get("about") else []) + ([share_tool(ctx["share"])] if ctx.get("share") and ctx.get("notes") else [])
 
 
 def subjects(ctx: dict, about, content: str) -> list[str]:
@@ -464,6 +473,11 @@ def call(ctx: dict, name: str, args: dict, stored: list) -> str:
             n += len(facts)
         left = " Facts in the public channels' memory stay; they can ask for that in a public channel." if any(about_person(s, me) for s in reads) else ""
         return f"Forgotten: {n} fact(s) about them.{left} {UNLINKED}"
+    if name in ("look_up_yourself", "read_about_yourself") and ctx.get("about"):
+        try:
+            return about_agent.search(str(args["query"])[:500]) if name == "look_up_yourself" else about_agent.read(str(args["source"]), int(args.get("from_line") or 1))
+        except (about_agent.CantLook, ValueError, TypeError) as ex:
+            raise MemoryFailed(str(ex)) from ex
     raise MemoryFailed("no such tool")
 
 

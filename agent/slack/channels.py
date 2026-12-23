@@ -86,6 +86,8 @@ def say(channel: str, ts: str, text: str) -> str:
         raise SystemExit(f"say something, in at most {SAY_MAX} characters")
     if bot.is_pass(text):
         raise SystemExit("PASS means saying nothing, so nothing was posted")
+    if bot.split_for_owner(text)[1] or bot.split_hand_on(text)[1] or "FOR OWNER:" in text:
+        raise SystemExit("nothing was posted: FOR OWNER and HAND ON lines are only for replies in a channel. Here everyone would see them")
     if ts != "new" and not any(m["ts"] == ts for m in bot.web.conversations_replies(channel=channel, ts=ts, limit=1)["messages"]):
         raise SystemExit("no such thread")
     bot.post(channel, text, thread_ts=None if ts == "new" else ts)

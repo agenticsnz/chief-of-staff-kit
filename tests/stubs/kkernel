@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Test stub for kkernel: empty comm inbox and gtd on the agent's own database; anything with --db is a place's store.
+# Test stub for kkernel: empty comm inbox (or $STUB_DIR/khive_inbox.json) and gtd on the agent's own database; anything with --db is a place's store.
 case "$*" in
   *pending-events*) exit 0 ;;
   *" --db "*) exec python3 "$(dirname "$0")/../fake_khive.py" "$@" ;;
 esac
+[ -n "${STUB_DIR:-}" ] && printf '%s\n' "$*" >>"$STUB_DIR/khive_calls"
+[ -s "${STUB_DIR:-/nonexistent}/khive_inbox.json" ] && { jq -c '{results: [{result: {messages: .}}, {result: {tasks: []}}]}' "$STUB_DIR/khive_inbox.json"; exit 0; }
 echo '{"results":[{"result":{"messages":[]}},{"result":{"tasks":[]}}]}'

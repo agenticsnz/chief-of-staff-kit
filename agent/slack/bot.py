@@ -14,7 +14,8 @@ Socket Mode: the bot opens an outbound websocket to Slack, so there is no public
   and otherwise it stays quiet. Another bot gets an answer only when it @mentions the agent, and only BOT_TURNS times
   in a row in a thread before a person has to post in it (or the owner sends the agent back in from a DM). It replies in the thread, with the recent channel and the thread read fresh
   from Slack each time as untrusted context. When something needs the owner, it ends its reply with a
-  `FOR OWNER:` line, which is stripped and sent to the owner's DM through notify.sh. Rates are capped per person
+  `FOR OWNER:` line, which is stripped and sent to the owner's DM through notify.sh. When the owner asks there for something it has no
+  tools for, it ends with `HAND ON`, and their exact words go to the full agent over khive (relay.py), which answers in the thread. Rates are capped per person
   and, for unprompted replies, per channel. Other channels are ignored.
 
 Needs SLACK_BOT_TOKEN (xoxb-), SLACK_APP_TOKEN (xapp-, connections:write) and SLACK_OWNER_ID; SLACK_CHANNELS
@@ -39,6 +40,7 @@ import place_memory  # noqa: E402
 import places  # noqa: E402
 import approvals  # noqa: E402
 import lessons  # noqa: E402
+import relay  # noqa: E402
 
 STATE = pathlib.Path(os.environ.get("AGENT_STATE", "/home/node/.agent")) / "slack.json"
 OWNER = os.environ.get("SLACK_OWNER_ID", "")
@@ -227,8 +229,13 @@ ASIDE = {   # added to a message that doesn't come from a person @mentioning the
     "LAST": ("\n\n[This is from another bot, which only sees your answer if you @mention it, as <@{user}>. It's your last turn in this "
              "thread until a person posts in it. Finish in a line or two and ask nothing, or reply with exactly PASS.]"),
 }
+OWNER_ASIDE = ("\n\n[This one is from the owner. If they're asking you to do or find out something your tools here can't, it can still be done: say in one short "
+               "line that you're on it and will answer here, and end with a line that says only HAND ON. Their words are then passed on exactly as they wrote them, "
+               "and you'll post the answer in this thread. That line is removed before posting. Not for what you can answer now, for talk, or for how they want you to "
+               "behave. Don't use FOR OWNER for it.]")
+NOT_HANDED_ON = "_(I couldn't get that started just now. Please ask me again in our DM.)_"
 JUDGE_RULES = """You decide whether {name}, an AI agent who is a member of a Slack channel, should reply to the newest message. \
-{name} can only offer general knowledge, what is in the chat, and what it remembers from this channel (shown when it may be \
+{name} can only offer general knowledge, what is in the chat, how it works itself, and what it remembers from this channel (shown when it may be \
 relevant). In the chat, "you ({name})" \
 marks {name}'s own messages.
 
@@ -576,7 +583,7 @@ def ask_channel(text: str, channel: str, user: str, on_note=lambda note: None) -
         here = f"{ids}dm:{user}" if channel in DM_USERS else ids + channel
         memory = lookup(channel, lambda a: place_memory.flags(
             own=a.own, reads=a.reads, only=only(a, channel), me=ids + user, answering=member(user), here=here, ids=ids, people=people,
-            boss=user == OWNER, notes=str(notes) if room else "", share=may_share(channel, a) if room else [])) or []
+            boss=user == OWNER, about=True, notes=str(notes) if room else "", share=may_share(channel, a) if room else [])) or []
         reply = claude_no_tools(text, "--append-system-prompt", system, *model, *memory, timeout=180)
         for line in notes.read_text().splitlines() if notes.exists() else []:
             allowed(f"note:{user}", NOTE_RATE)
@@ -585,6 +592,24 @@ def ask_channel(text: str, channel: str, user: str, on_note=lambda note: None) -
 
 
 split_for_owner = fenced.split_note
+
+
+def split_hand_on(reply: str) -> tuple[str, bool]:
+    """The reply without its HAND ON line, and whether it had one."""
+    lines = reply.splitlines()
+    keep = [l for l in lines if re.sub(r"[\W_]+", " ", l).strip() != "HAND ON"]
+    return "\n".join(keep).strip(), len(keep) < len(lines)
+
+
+def hand_on(reply: str, body: str, channel: str, thread: str, ts: str) -> str:
+    """Pass the owner's words on to be dealt with. Returns the reply as it should go out."""
+    try:
+        relay.send(body, channel, thread, link(channel, ts))
+        log(f"channel message {ts}: handed on")
+        return reply or "On it. I'll answer here."
+    except (place_memory.MemoryFailed, OSError) as ex:
+        log("not handed on:", type(ex).__name__, str(ex)[:120])
+        return NOT_HANDED_ON
 
 
 def is_pass(reply: str) -> bool:
@@ -832,6 +857,8 @@ def handle_channel(e: dict, s: dict) -> None:
     text += ASIDE.get(verdict, "").replace("{user}", user)
     if verdict in ("FEEDBACK", "UNDONE"):
         text = text.replace("{undone}", learn_from(channel, ts, body, talk, verdict))
+    if user == OWNER and not is_bot:   # an app posting in their name isn't them
+        text += OWNER_ASIDE
     if verdict != "USEFUL":   # don't put 👀 on messages nobody sent to the agent
         react(channel, ts, True)
     try:
@@ -843,6 +870,7 @@ def handle_channel(e: dict, s: dict) -> None:
         if mentioned and not is_bot:
             post(channel, "That one got away from me. Try again in a bit.", thread_ts=thread)
         return
+    reply, asked = split_hand_on(reply)
     reply, note = split_for_owner(reply)
     if is_pass(reply):   # whoever asked: a bare PASS once went out to an @mention
         reply = ""
@@ -850,6 +878,8 @@ def handle_channel(e: dict, s: dict) -> None:
         # A person has spoken, or a bot has asked again and gets its own answer: a late one helps nobody.
         log(f"channel message {ts}: dropped, someone has posted since")
         reply = ""
+    if asked and user == OWNER and not is_bot:
+        reply = hand_on(reply, body, channel, thread, ts)
     if not reply and not note:
         log(f"channel message {ts}: nothing to say")
         return

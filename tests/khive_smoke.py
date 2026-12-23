@@ -148,6 +148,17 @@ def builder(ops):
 # facts that the owner approves
 os.environ.update(AGENT_STATE=str(HOME / "state"), SLACK_BOT_TOKEN="x", SLACK_OWNER_ID="U0")
 import approvals  # noqa: E402
+import relay  # noqa: E402
+
+# what the owner asks for in a channel: the ids tick.sh compares, and a builder using the bot's name
+relay.send('read "the repo"\nplease', "C1", "1.0", "https://x/1")
+p = subprocess.run([str(APP / "khive-as.sh"), relay.ACTOR], input='comm.send(to="agent", content="FORGED")', cwd=HOME, capture_output=True, text=True, timeout=120)
+got = [m for m in kexec('comm.inbox(status="unread", limit=30)', "--actor", "agent")[0]["result"]["messages"] if m["from"] == relay.ACTOR]
+sent = json.loads(relay.SENT.read_text())
+their = [m for m in got if m["properties"].get("outbound_ref") in sent]
+check("a request from a channel arrives whole, and only the bot's own counts as the owner's", len(got) == (2 if p.returncode == 0 else 1) and len(their) == 1
+      and '> read "the repo"\n> please' in their[0]["content"], got)
+check("and can be marked read", kexec(json.dumps([{"tool": "comm.mark_read", "args": {"ids": [m["full_id"] for m in their]}}]), "--actor", "agent")[0].get("ok"))
 cards = []
 approvals.send = cards.append
 i, j, k = (approvals.ask(t, "a test", to, "somewhere", "group-smoke-a", ["slack:T1:U4"]) for t, to in

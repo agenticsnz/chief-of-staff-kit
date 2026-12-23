@@ -56,10 +56,10 @@ def send(text: str) -> None:
     slack("chat.postMessage", channel=dm, text=text, unfurl_links="false", unfurl_media="false")
 
 
-def main_khive(verb: str, **args):
-    """One verb on the agent's own database, as its sessions run it."""
+def main_khive(verb: str, _actor: str = "", **args):
+    """One verb on the agent's own database, as its sessions run it, or as another actor."""
     try:
-        p = subprocess.run(["kkernel", "exec", "--actor", os.environ.get("AGENT_KHIVE_ACTOR") or "agent", "--presentation", "agent",
+        p = subprocess.run(["kkernel", "exec", "--actor", _actor or os.environ.get("AGENT_KHIVE_ACTOR") or "agent", "--presentation", "agent",
                             "--log", "error", json.dumps([{"tool": verb, "args": args}])],
                            cwd=pathlib.Path.home(), capture_output=True, text=True, timeout=60)
         r = json.loads(p.stdout.strip().splitlines()[-1])["results"][0]

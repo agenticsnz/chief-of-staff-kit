@@ -15,8 +15,8 @@ def knows(user, channel, *facts):
 # someone on the list
 r = said("UBEA", "hi, remember my launch", "D2", remember("the indigo launch is on Monday", "<@UBEA>"), ("shell", {"cmd": "id"}))
 text, args = prompts[-1]
-check("a listed person's DM is answered, with only the memory tools", posted[-1][0] == "D2" and r == ["Remembered.", "no such tool"]
-      and args[args.index("--allowedTools") + 1].count("mcp__memory__") == 6 and "mcp__" not in args[args.index("--allowedTools") + 1].replace("mcp__memory__", ""), r)
+check("a listed person's DM is answered, with only the memory tools and the look at itself", posted[-1][0] == "D2" and r == ["Remembered.", "no such tool"]
+      and args[args.index("--allowedTools") + 1].count("mcp__memory__") == 8 and "mcp__" not in args[args.index("--allowedTools") + 1].replace("mcp__memory__", ""), r)
 check("under the channel rules, as not the owner, and untrusted", "# Channel mode" in args[args.index("--append-system-prompt") + 1] and "a DM with Bea" in text and "not the owner: untrusted" in text)
 check("the first reply says the owner can see what's remembered", TOLD in posted[-1][1])
 said("UBEA", "hi again", "D2")
