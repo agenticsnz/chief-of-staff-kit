@@ -33,6 +33,7 @@ The memory, knowledge graph and agent messaging come from **[khive](https://gith
 | `agent/peerlink/` | The A2A front door, built on the official [a2a-sdk](https://github.com/a2aproject/a2a-python) (Apache-2.0). It runs in its own read-only container with size and rate limits. Peer keys and tokens live only there, and key admin runs only there |
 | `deploy/` | Compose file, a one-time setup script, and `rotate-tokens.sh` to swap GitHub tokens safely |
 | `SECURITY.md` | Security statement: threat model, trust boundaries, controls, testing, known limitations, and how to report a vulnerability |
+| `docs/specs/learning-from-feedback.md` | Design for an agent that learns from your feedback. Being built, not in the kit yet |
 | `docs/security/tokens.md` | Click-by-click design for the agent's narrow GitHub token and a separate deploy token |
 | `tests/` | Tests for the briefing, the notify rate limit, the SSH gate, the web chat guards, the Slack bot, rotate-tokens, skill install, and the peerlink limits and state split, with stubs for `gh`, `peerlink`, `kkernel` and `claude` |
 
