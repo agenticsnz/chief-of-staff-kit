@@ -40,7 +40,8 @@ COPY --from=kkernel /out/LICENSE /usr/share/doc/khive/LICENSE
 RUN mkdir -p /work /home/node/.agent /home/node/.khive /home/node/.lattice /home/node/.claude /home/node/.peerlink-private \
  && chown -R node:node /work /home/node && chmod 700 /home/node/.peerlink-private
 USER node
-ENV PATH=/home/node/.local/bin:$PATH HOME=/home/node KHIVE_NO_DAEMON=1
+# Claude Code's own config file goes inside ~/.claude, which is a volume. By default it's beside it, and every new container lost it.
+ENV PATH=/home/node/.local/bin:$PATH HOME=/home/node KHIVE_NO_DAEMON=1 CLAUDE_CONFIG_DIR=/home/node/.claude
 RUN uv tool install lionagi==1.3.0
 # peerlink: the agent's A2A front door (a2a-sdk is Apache-2.0, a2aproject/a2a-python). The same venv runs the
 # web chat and Slack front ends (slack_sdk is MIT, slackapi/python-slack-sdk).
