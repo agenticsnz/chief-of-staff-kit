@@ -25,7 +25,7 @@ run() {   # run [env...]: one tick on the current state
   rm -rf "$STUB_DIR/fenced" "$STUB_DIR"/claude.*
   env "$@" PATH="$here/stubs:$PATH" HOME="$STUB_DIR" AGENT_HOME="$STUB_DIR/home" AGENT_WORK="$STUB_DIR/work" \
     AGENT_STATE="$STUB_DIR/state" AGENT_OWNER=owner AGENT_HOME_REPO=owner/agent GH_TOKEN=gh-not-real SLACK_BOT_TOKEN=slack-not-real SLACK_OWNER_ID=UOWNER \
-    CLAUDE_CODE_OAUTH_TOKEN=claude-not-real bash "$tick" </dev/null >"$STUB_DIR/out" 2>&1
+    CLAUDE_CODE_OAUTH_TOKEN=claude-not-real CLAUDE_CONFIG_DIR="$STUB_DIR/.claude" bash "$tick" </dev/null >"$STUB_DIR/out" 2>&1
   echo $? >"$STUB_DIR/rc"
   # the briefing is the fenced json block in the prompt claude read on stdin
   sed -n '/^```json$/,/^```$/p' "$STUB_DIR/claude.stdin" 2>/dev/null | sed '1d;$d' >"$STUB_DIR/briefing.json"
@@ -72,7 +72,7 @@ grep -q PEERTEXT "$b.stdin" && grep -q "Untrusted" "$b.stdin" && ok "fenced sess
   && ok "fenced session: no built-in tools, and only the memory tools, on kea's own memory" || bad "fenced args: $(cat "$f")"
 grep -q '^# The agent operating rules' "$f" && bad "fenced session got the operating rules" || ok "fenced session: no operating rules"
 grep -qE 'gh-not-real|slack-not-real|^AGENT_|^SLACK_|^GH_' "$b.env" && bad "fenced env: $(cut -d= -f1 "$b.env" | tr '\n' ' ')" || ok "fenced session: no GitHub, Slack or the agent settings in its environment"
-grep -q claude-not-real "$b.env" && ok "fenced session: has claude's own sign-in" || bad "fenced session can't sign in"
+grep -q claude-not-real "$b.env" && grep -q '^CLAUDE_CONFIG_DIR=' "$b.env" && ok "fenced session: has claude's own sign-in and config folder" || bad "fenced session can't sign in"
 run
 [ "$(fenced_runs)" = 0 ] && ok "an answered message isn't answered twice" || bad "answered twice"
 rm "$STUB_DIR/state/peerlink/outbox/t1.json"; run
